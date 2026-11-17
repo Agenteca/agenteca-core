@@ -14,10 +14,12 @@ export interface CatalogEntry {
   homepage?: string;
   category?: string;
   tags?: string[];
-  /** Outils compatibles (claude, codex, copilot, cursor). */
+  /** Compatible tools (claude, codex, copilot, cursor). */
   tools?: string[];
   /** The repository also has the layout of a native plugin (installable by the tools themselves). */
   nativePlugin?: boolean;
+  /** Page of the package on the web site of its catalog (Agenteca servers). */
+  webUrl?: string;
 }
 
 export interface Catalog {

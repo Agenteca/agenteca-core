@@ -130,6 +130,7 @@ export async function loadCatalog(
       if (Array.isArray(it.tools)) e.tools = it.tools.map(String);
       if (Array.isArray(it.tags)) e.tags = it.tags.map(String);
       if (it.nativePlugin === true) e.nativePlugin = true;
+      if (typeof it.webUrl === 'string' && /^https?:\/\//.test(it.webUrl)) e.webUrl = it.webUrl;
       entries.push(e);
     }
     if (!body.items || body.items.length < 100) break;

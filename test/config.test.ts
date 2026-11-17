@@ -1,0 +1,92 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_REGISTRY_NAME,
+  DEFAULT_REGISTRY_URL,
+  effectiveRegistries,
+  isDefaultRegistryUrl,
+  loadCatalog,
+  loadConfig,
+  saveConfig,
+} from '../src/index.js';
+
+const dirs: string[] = [];
+afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
+async function env(extra: Record<string, string> = {}): Promise<NodeJS.ProcessEnv> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ahub-config-'));
+  dirs.push(dir);
+  return { AHUB_CONFIG: path.join(dir, 'config.json'), ...extra };
+}
+
+describe('official catalog', () => {
+  it('is available with no configuration', async () => {
+    const e = await env();
+    const config = await loadConfig(e);
+    expect(config.registries).toEqual([]);
+    expect(effectiveRegistries(config, e)).toEqual([
+      { name: DEFAULT_REGISTRY_NAME, url: DEFAULT_REGISTRY_URL, kind: 'server', builtIn: true },
+    ]);
+  });
+
+  it('takes its address from AHUB_DEFAULT_REGISTRY, and an empty value turns it off', async () => {
+    const e = await env({ AHUB_DEFAULT_REGISTRY: 'http://127.0.0.1:18080/' });
+    expect(effectiveRegistries({ registries: [] }, e)[0]).toMatchObject({ url: 'http://127.0.0.1:18080' });
+    expect(isDefaultRegistryUrl('http://127.0.0.1:18080', e)).toBe(true);
+    expect(effectiveRegistries({ registries: [] }, await env({ AHUB_DEFAULT_REGISTRY: '' }))).toEqual([]);
+  });
+
+  it('stays away once removed, and is never written to the file', async () => {
+    const e = await env();
+    const team = { name: 'team', url: 'https://catalog.example.org', kind: 'server' as const };
+    await saveConfig({ registries: [...effectiveRegistries({ registries: [] }, e), team] }, e);
+    const written = JSON.parse(await readFile(e.AHUB_CONFIG!, 'utf8'));
+    expect(written).toEqual({ registries: [team] });
+
+    await saveConfig({ registries: [team], disabledDefaults: [DEFAULT_REGISTRY_NAME] }, e);
+    const config = await loadConfig(e);
+    expect(config.disabledDefaults).toEqual([DEFAULT_REGISTRY_NAME]);
+    expect(effectiveRegistries(config, e)).toEqual([team]);
+  });
+
+  it('gives way to a registry configured with the same name or address', () => {
+    const own = { name: DEFAULT_REGISTRY_NAME, url: 'https://mirror.example.org', kind: 'server' as const };
+    expect(effectiveRegistries({ registries: [own] }, {})).toEqual([own]);
+    const same = { name: 'official', url: `${DEFAULT_REGISTRY_URL}/`, kind: 'server' as const };
+    expect(effectiveRegistries({ registries: [same] }, {})).toEqual([same]);
+  });
+
+  it('reads files written before it existed', async () => {
+    const e = await env();
+    await writeFile(
+      e.AHUB_CONFIG!,
+      JSON.stringify({ registries: [{ name: 'x', url: '/tmp/x', kind: 'path' }] }),
+    );
+    const config = await loadConfig(e);
+    expect(config).toEqual({ registries: [{ name: 'x', url: '/tmp/x', kind: 'path' }] });
+    expect(effectiveRegistries(config, e).map((r) => r.name)).toEqual([DEFAULT_REGISTRY_NAME, 'x']);
+  });
+});
+
+describe('Agenteca server registries', () => {
+  it('keep the web page of each package', async () => {
+    const fakeFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            { name: 'demo', source: 'acme/demo', webUrl: 'https://agenteca.example/packages/1' },
+            { name: 'bad', source: 'acme/bad', webUrl: 'javascript:alert(1)' },
+          ],
+        }),
+      )) as unknown as typeof fetch;
+    const { catalog } = await loadCatalog(
+      { name: 'agenteca', url: 'https://agenteca.example', kind: 'server' },
+      { git: { cacheDir: os.tmpdir() }, home: os.tmpdir(), cwd: os.tmpdir(), fetch: fakeFetch },
+    );
+    expect(catalog.entries).toEqual([
+      { name: 'demo', source: 'acme/demo', webUrl: 'https://agenteca.example/packages/1' },
+      { name: 'bad', source: 'acme/bad' },
+    ]);
+  });
+});
