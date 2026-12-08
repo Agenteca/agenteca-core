@@ -70,7 +70,7 @@ describe('official catalog', () => {
 });
 
 describe('Agenteca server registries', () => {
-  it('keep the web page, the GitHub stars and the rating of each package', async () => {
+  it('keep the web page, the GitHub stars, the rating and the installs of each package', async () => {
     const fakeFetch = (async () =>
       new Response(
         JSON.stringify({
@@ -81,6 +81,7 @@ describe('Agenteca server registries', () => {
               webUrl: 'https://agenteca.example/packages/1',
               stars: 42,
               rating: { average: 4.5, count: 2 },
+              installs: 1234,
             },
             {
               name: 'bad',
@@ -88,6 +89,7 @@ describe('Agenteca server registries', () => {
               webUrl: 'javascript:alert(1)',
               stars: -1,
               rating: { average: null, count: 0 },
+              installs: 0,
             },
           ],
         }),
@@ -103,6 +105,7 @@ describe('Agenteca server registries', () => {
         webUrl: 'https://agenteca.example/packages/1',
         stars: 42,
         rating: { average: 4.5, count: 2 },
+        installs: 1234,
       },
       { name: 'bad', source: 'acme/bad' },
     ]);

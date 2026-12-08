@@ -132,6 +132,8 @@ export async function loadCatalog(
       if (it.nativePlugin === true) e.nativePlugin = true;
       if (typeof it.webUrl === 'string' && /^https?:\/\//.test(it.webUrl)) e.webUrl = it.webUrl;
       if (typeof it.stars === 'number' && Number.isInteger(it.stars) && it.stars >= 0) e.stars = it.stars;
+      if (typeof it.installs === 'number' && Number.isInteger(it.installs) && it.installs > 0)
+        e.installs = it.installs;
       const rating = it.rating as { average?: unknown; count?: unknown } | null | undefined;
       if (
         rating &&

@@ -24,6 +24,8 @@ export interface CatalogEntry {
   stars?: number;
   /** Ratings left on the catalog, when there are some (Agenteca servers). */
   rating?: { average: number; count: number };
+  /** Installs reported to the catalog by ahub, when there are some (Agenteca servers). */
+  installs?: number;
 }
 
 export interface Catalog {

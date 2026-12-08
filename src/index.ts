@@ -15,4 +15,5 @@ export * from './project.js';
 export * from './config.js';
 export * from './marketplace.js';
 export * from './registry.js';
+export * from './installs.js';
 export * from './i18n.js';
