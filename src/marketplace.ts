@@ -20,6 +20,10 @@ export interface CatalogEntry {
   nativePlugin?: boolean;
   /** Page of the package on the web site of its catalog (Agenteca servers). */
   webUrl?: string;
+  /** Stars of its GitHub repository, when the catalog gives them (Agenteca servers). */
+  stars?: number;
+  /** Ratings left on the catalog, when there are some (Agenteca servers). */
+  rating?: { average: number; count: number };
 }
 
 export interface Catalog {

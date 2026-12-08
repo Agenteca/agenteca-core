@@ -131,6 +131,17 @@ export async function loadCatalog(
       if (Array.isArray(it.tags)) e.tags = it.tags.map(String);
       if (it.nativePlugin === true) e.nativePlugin = true;
       if (typeof it.webUrl === 'string' && /^https?:\/\//.test(it.webUrl)) e.webUrl = it.webUrl;
+      if (typeof it.stars === 'number' && Number.isInteger(it.stars) && it.stars >= 0) e.stars = it.stars;
+      const rating = it.rating as { average?: unknown; count?: unknown } | null | undefined;
+      if (
+        rating &&
+        typeof rating.average === 'number' &&
+        typeof rating.count === 'number' &&
+        rating.count > 0 &&
+        rating.average >= 1 &&
+        rating.average <= 5
+      )
+        e.rating = { average: rating.average, count: rating.count };
       entries.push(e);
     }
     if (!body.items || body.items.length < 100) break;

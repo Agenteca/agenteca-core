@@ -8,7 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 ### Added
 
 - The official Agenteca catalog is a built-in registry (`agenteca`): `effectiveRegistries()` adds it to the configured ones unless the user turned it off (`disabledDefaults` in `config.json`) or configured one of the same name or address. `AHUB_DEFAULT_REGISTRY` replaces its address; an empty value turns it off. Its address (`DEFAULT_REGISTRY_URL`) is set when the catalog goes online.
-- Entries of an Agenteca server keep the `webUrl` of their page on the catalog site.
+- Entries of an Agenteca server keep the `webUrl` of their page on the catalog site, the GitHub `stars` of their repository and their `rating` (only when there are ratings).
 
 ## [0.1.0] - 2026-11-10
 

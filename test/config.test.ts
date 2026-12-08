@@ -70,13 +70,25 @@ describe('official catalog', () => {
 });
 
 describe('Agenteca server registries', () => {
-  it('keep the web page of each package', async () => {
+  it('keep the web page, the GitHub stars and the rating of each package', async () => {
     const fakeFetch = (async () =>
       new Response(
         JSON.stringify({
           items: [
-            { name: 'demo', source: 'acme/demo', webUrl: 'https://agenteca.example/packages/1' },
-            { name: 'bad', source: 'acme/bad', webUrl: 'javascript:alert(1)' },
+            {
+              name: 'demo',
+              source: 'acme/demo',
+              webUrl: 'https://agenteca.example/packages/1',
+              stars: 42,
+              rating: { average: 4.5, count: 2 },
+            },
+            {
+              name: 'bad',
+              source: 'acme/bad',
+              webUrl: 'javascript:alert(1)',
+              stars: -1,
+              rating: { average: null, count: 0 },
+            },
           ],
         }),
       )) as unknown as typeof fetch;
@@ -85,7 +97,13 @@ describe('Agenteca server registries', () => {
       { git: { cacheDir: os.tmpdir() }, home: os.tmpdir(), cwd: os.tmpdir(), fetch: fakeFetch },
     );
     expect(catalog.entries).toEqual([
-      { name: 'demo', source: 'acme/demo', webUrl: 'https://agenteca.example/packages/1' },
+      {
+        name: 'demo',
+        source: 'acme/demo',
+        webUrl: 'https://agenteca.example/packages/1',
+        stars: 42,
+        rating: { average: 4.5, count: 2 },
+      },
       { name: 'bad', source: 'acme/bad' },
     ]);
   });
