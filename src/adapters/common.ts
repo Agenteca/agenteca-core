@@ -79,30 +79,58 @@ const HOOK_EVENTS: Record<string, Record<Target, string | null>> = {
     codex: 'SessionStart',
     copilot: 'sessionStart',
     cursor: 'sessionStart',
+    opencode: null,
   },
-  SessionEnd: { claude: 'SessionEnd', codex: 'SessionEnd', copilot: 'sessionEnd', cursor: 'sessionEnd' },
+  SessionEnd: {
+    claude: 'SessionEnd',
+    codex: 'SessionEnd',
+    copilot: 'sessionEnd',
+    cursor: 'sessionEnd',
+    opencode: null,
+  },
   UserPromptSubmit: {
     claude: 'UserPromptSubmit',
     codex: 'UserPromptSubmit',
     copilot: 'userPromptSubmitted',
     cursor: 'beforeSubmitPrompt',
+    opencode: null,
   },
-  PreToolUse: { claude: 'PreToolUse', codex: 'PreToolUse', copilot: 'preToolUse', cursor: 'preToolUse' },
-  PostToolUse: { claude: 'PostToolUse', codex: 'PostToolUse', copilot: 'postToolUse', cursor: 'postToolUse' },
-  Stop: { claude: 'Stop', codex: 'Stop', copilot: 'agentStop', cursor: 'stop' },
+  PreToolUse: {
+    claude: 'PreToolUse',
+    codex: 'PreToolUse',
+    copilot: 'preToolUse',
+    cursor: 'preToolUse',
+    opencode: null,
+  },
+  PostToolUse: {
+    claude: 'PostToolUse',
+    codex: 'PostToolUse',
+    copilot: 'postToolUse',
+    cursor: 'postToolUse',
+    opencode: null,
+  },
+  Stop: { claude: 'Stop', codex: 'Stop', copilot: 'agentStop', cursor: 'stop', opencode: null },
   SubagentStart: {
     claude: 'SubagentStart',
     codex: 'SubagentStart',
     copilot: 'subagentStart',
     cursor: 'subagentStart',
+    opencode: null,
   },
   SubagentStop: {
     claude: 'SubagentStop',
     codex: 'SubagentStop',
     copilot: 'subagentStop',
     cursor: 'subagentStop',
+    opencode: null,
   },
-  PreCompact: { claude: 'PreCompact', codex: 'PreCompact', copilot: 'preCompact', cursor: 'preCompact' },
+  PreCompact: {
+    claude: 'PreCompact',
+    codex: 'PreCompact',
+    copilot: 'preCompact',
+    cursor: 'preCompact',
+    opencode: null,
+  },
 };
 
 const HOOK_ALIASES: Record<string, string> = {
@@ -206,11 +234,13 @@ export function translateHooks(
   return { hooks: out, diagnostics, executables };
 }
 
-export type VarStyle = 'plain' | 'env-prefixed';
+/** `plain`: `${VAR}`; `env-prefixed`: `${env:VAR}`; `opencode`: `{env:VAR}`. */
+export type VarStyle = 'plain' | 'env-prefixed' | 'opencode';
 
 /** Converts `${VAR}` / `${env:VAR}` variable references to the style of the target. */
 export function convertVars(value: string, style: VarStyle): string {
   if (style === 'plain') return value.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, '${$1}');
+  if (style === 'opencode') return value.replace(/\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}/g, '{env:$1}');
   return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, '${env:$1}');
 }
 

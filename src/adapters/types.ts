@@ -18,7 +18,7 @@ export interface FileOp {
 export interface MergeOp {
   path: string;
   format: 'json' | 'toml';
-  kind: 'mcp' | 'hooks';
+  kind: 'mcp' | 'hooks' | 'instructions';
   target: Target;
   entries: MergedEntryRecord[];
 }
@@ -48,6 +48,8 @@ export interface AdapterContext {
   legacySkillPaths?: boolean;
   /** Requested subset of skills (`skills:` of the dependency). */
   skillSubset?: string[];
+  /** Whether a file exists, relative to the root of the scope (to merge into the file in use). */
+  exists?: (relPath: string) => boolean;
 }
 
 export type Adapter = (content: PackageContent, ctx: AdapterContext) => AdapterResult;

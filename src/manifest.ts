@@ -27,7 +27,7 @@ export const CANONICAL_TARGETS = [
 ] as const;
 
 /** Targets for which Agenteca provides an adapter. */
-export const SUPPORTED_TARGETS = ['claude', 'codex', 'copilot', 'cursor'] as const;
+export const SUPPORTED_TARGETS = ['claude', 'codex', 'copilot', 'cursor', 'opencode'] as const;
 export type Target = (typeof SUPPORTED_TARGETS)[number];
 
 const TARGET_ALIASES: Record<string, string> = { vscode: 'copilot', agents: 'copilot' };

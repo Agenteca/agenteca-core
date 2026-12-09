@@ -1,6 +1,6 @@
 # @agenteca/core
 
-TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot and Cursor.
+TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor and OpenCode.
 
 It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
@@ -45,7 +45,7 @@ await applyInstall(prepared);
 
 ## Where files go
 
-Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copilot, `~/.claude.json` for Claude Code's MCP servers).
+Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copilot, `~/.claude.json` for Claude Code's MCP servers, `~/.config/opencode/` for OpenCode).
 
 | Tool | Agents | Skills | Commands | Instructions | Hooks | MCP |
 |---|---|---|---|---|---|---|
@@ -53,8 +53,9 @@ Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copi
 | Codex | `.codex/agents/*.toml` | `.agents/skills/` | converted to skills | not deployed | `.codex/hooks.json` | `.codex/config.toml` |
 | Copilot | `.github/agents/*.agent.md` | `.agents/skills/` | `.github/prompts/*.prompt.md` | `.github/instructions/` | `.github/hooks/*.json` | `.vscode/mcp.json` + `.github/mcp.json` |
 | Cursor | `.cursor/agents/*.md` | `.agents/skills/` | `.cursor/commands/*.md` | `.cursor/rules/*.mdc` | `.cursor/hooks.json` | `.cursor/mcp.json` |
+| OpenCode | `.opencode/agents/*.md` | `.agents/skills/` | `.opencode/commands/*.md` | `.opencode/instructions/*.md`, listed in `opencode.json` | not deployed | `opencode.json` (`mcp.servers`) |
 
-Paths checked against the official documentation of each tool on 10 November 2026.
+Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026). For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
 
 ## Security
 
@@ -87,7 +88,8 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 - **Hooks are not portable.** Event names are translated through a table; an event with no equivalent is skipped with a warning. The data a hook receives differs between tools and is not adapted.
 - **Copilot and hook matchers.** Copilot has no per-tool matcher: a hook with a `matcher` is not deployed there, so that it is not widened to every tool.
 - **Registry MCP servers.** Only self-defined servers (`registry: false`) are deployed.
-- **Agent tools.** Tool names (`tools:`) are specific to each product. They are passed as is to Claude Code and dropped for Codex and Cursor, with a warning in both cases.
+- **Agent tools.** Tool names (`tools:`) are specific to each product. They are passed as is to Claude Code and dropped for Codex, Cursor and OpenCode, with a warning in both cases.
+- **OpenCode.** No hook commands (OpenCode only has plugins): hooks are reported, not deployed. A model alias such as `sonnet` is dropped (OpenCode names models `provider/model`). Instructions apply to every file: `applyTo` is not kept, with a warning.
 - **Codex.** No per-file instructions (Codex only reads `AGENTS.md`); compiling `AGENTS.md` is not implemented.
 - **Registry dependencies** (`id:`), `git: parent`, project-specific primitives (`local_deployed_files`): not supported.
 - **Full git mirrors.** Each repository is cloned entirely into the cache (`~/.cache/ahub`).

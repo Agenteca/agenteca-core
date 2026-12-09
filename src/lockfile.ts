@@ -23,7 +23,7 @@ export interface MergedEntryRecord {
 export interface MergedFileRecord {
   path: string;
   format: 'json' | 'toml';
-  kind: 'mcp' | 'hooks';
+  kind: 'mcp' | 'hooks' | 'instructions';
   target: string;
   /** The file was created by Agenteca: it is deleted if it becomes empty again. */
   created?: boolean;

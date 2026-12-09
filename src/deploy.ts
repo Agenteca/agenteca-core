@@ -45,7 +45,7 @@ export interface PlannedRemoval {
 export interface PlannedMerge {
   path: string;
   format: 'json' | 'toml';
-  kind: 'mcp' | 'hooks';
+  kind: 'mcp' | 'hooks' | 'instructions';
   action: 'create' | 'update' | 'unchanged' | 'delete';
   /** Keys added or removed, readable by a human. */
   changes: string[];

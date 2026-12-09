@@ -316,6 +316,7 @@ export async function prepareInstall(
       for (const target of pkgTargets) {
         const res = ADAPTERS[target](pkg.content, {
           scope: ctx.scope,
+          exists: (rel) => existsSync(path.join(ctx.root, rel)),
           packageSlug: slug(pkg.content.name),
           ...(req.legacySkillPaths ? { legacySkillPaths: true } : {}),
           ...(pkg.ref.skills ? { skillSubset: pkg.ref.skills } : {}),

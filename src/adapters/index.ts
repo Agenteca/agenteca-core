@@ -5,6 +5,7 @@ import { claudeAdapter } from './claude.js';
 import { codexAdapter } from './codex.js';
 import { copilotAdapter } from './copilot.js';
 import { cursorAdapter } from './cursor.js';
+import { opencodeAdapter } from './opencode.js';
 import type { Adapter, Scope } from './types.js';
 
 export * from './types.js';
@@ -14,6 +15,7 @@ export const ADAPTERS: Record<Target, Adapter> = {
   codex: codexAdapter,
   copilot: copilotAdapter,
   cursor: cursorAdapter,
+  opencode: opencodeAdapter,
 };
 
 /** Detection signals of the targets (OpenAPM target matrix, spec §8.4). */
@@ -28,6 +30,7 @@ const PROJECT_SIGNALS: Record<Target, string[]> = {
     '.github/hooks',
   ],
   cursor: ['.cursor', '.cursorrules'],
+  opencode: ['.opencode', 'opencode.json', 'opencode.jsonc'],
 };
 
 const USER_SIGNALS: Record<Target, string[]> = {
@@ -35,6 +38,7 @@ const USER_SIGNALS: Record<Target, string[]> = {
   codex: ['.codex'],
   copilot: ['.copilot'],
   cursor: ['.cursor'],
+  opencode: ['.config/opencode'],
 };
 
 /** Detects the targets present in a project (or in the home folder). */

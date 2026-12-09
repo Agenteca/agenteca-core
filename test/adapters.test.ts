@@ -341,6 +341,86 @@ describe('adaptateur Cursor', () => {
   });
 });
 
+describe('adaptateur OpenCode', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { res, deployed, snapshot, after } = await deployAndRemove('opencode');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.opencode/agents/reviewer.md',
+      '.opencode/commands/summarize.md',
+      '.opencode/instructions/style.md',
+      'opencode.json',
+    ]);
+    expect(splitFrontmatter(snapshot['.opencode/agents/reviewer.md']!, 'a').frontmatter).toEqual({
+      description: 'Relit le code.',
+      mode: 'subagent',
+    });
+    expect(JSON.parse(snapshot['opencode.json']!)).toEqual({
+      $schema: 'https://opencode.ai/config.json',
+      instructions: ['.opencode/instructions/style.md'],
+      mcp: {
+        servers: {
+          'demo-server': {
+            type: 'local',
+            command: ['npx', '-y', '@example/demo-mcp'],
+            environment: { DEMO_TOKEN: '{env:DEMO_TOKEN}' },
+          },
+        },
+      },
+    });
+    // Hooks have no equivalent; "sonnet" is no OpenCode model; "applyTo" cannot be kept.
+    expect(res.diagnostics.map((d) => d.code).sort()).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'HOOK_TARGET_UNSUPPORTED',
+      'INSTRUCTION_SCOPE_WIDENED',
+    ]);
+    expect(res.executables.map((e) => e.kind)).toEqual(['mcp']);
+    expect(after).toEqual([]);
+  });
+
+  it('uses ~/.config/opencode in user scope', async () => {
+    const { deployed } = await deployAndRemove('opencode', 'user');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.config/opencode/agents/reviewer.md',
+      '.config/opencode/commands/summarize.md',
+      '.config/opencode/instructions/style.md',
+      '.config/opencode/opencode.json',
+    ]);
+  });
+
+  it('merges into an existing opencode.jsonc, keeps its comments and gives it back as it was', async () => {
+    const existing = '{\n  // mon modèle\n  "model": "anthropic/claude-sonnet-5-5"\n}\n';
+    const root = await tmpDir('ahub-opencode-jsonc-');
+    await writeTree(root, { 'opencode.jsonc': existing });
+    const res = ADAPTERS.opencode(await demoContent(), {
+      scope: 'project',
+      packageSlug: 'demo-pack',
+      exists: (rel) => rel === 'opencode.jsonc',
+    });
+    expect([...new Set(res.merges.map((m) => m.path))]).toEqual(['opencode.jsonc']);
+    const ops: PackageOps = {
+      identity: 'github.com/acme/demo-pack',
+      name: 'demo-pack',
+      files: res.files,
+      merges: res.merges,
+    };
+    const install = await prepareDeploy(root, [ops], []);
+    await applyDeploy(install);
+    const merged = await readFile(path.join(root, 'opencode.jsonc'), 'utf8');
+    expect(merged).toContain('// mon modèle');
+    expect(merged).toContain('"demo-server"');
+    expect(await listTree(root)).not.toContain('opencode.json');
+    const record = install.records.get(ops.identity)!;
+    await applyDeploy(
+      await prepareDeploy(root, [], [{ identity: ops.identity, files: record.files, merged: record.merged }]),
+    );
+    expect(await readFile(path.join(root, 'opencode.jsonc'), 'utf8')).toBe(existing);
+  });
+});
+
 describe('multi-target deployment', () => {
   it('shares a single copy of the skills between Codex, Copilot and Cursor', async () => {
     const root = await tmpDir();
