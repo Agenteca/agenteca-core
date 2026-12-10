@@ -30,9 +30,8 @@ export interface AhubConfig {
 
 /** Name of the official catalog, available with no configuration. */
 export const DEFAULT_REGISTRY_NAME = 'agenteca';
-// TODO(deployment): the address of the official catalog, set when it goes online.
 /** Address of the official catalog. `AHUB_DEFAULT_REGISTRY` replaces it; an empty value turns it off. */
-export const DEFAULT_REGISTRY_URL = 'https://agenteca.dev';
+export const DEFAULT_REGISTRY_URL = 'https://agenteca.org';
 
 export function defaultRegistryUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const url = env.AHUB_DEFAULT_REGISTRY ?? DEFAULT_REGISTRY_URL;
