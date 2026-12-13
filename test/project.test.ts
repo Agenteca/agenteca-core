@@ -436,6 +436,20 @@ describe('cycle de vie complet', () => {
     expect(await listTree(ctx.home)).toEqual(['.apm/apm.lock.yaml', '.apm/apm.yml']);
   });
 
+  it('describes a single-file package with the front matter of its file', async () => {
+    const repo = await gitRepo({
+      'agents/planner.agent.md': '---\ndescription: Plans a change before it is made.\n---\nPlan first.\n',
+      'README.md': 'A collection of agents.\n',
+    });
+    const ctx = await testContext({ 'github.com/acme/collection': repo.dir });
+    const info = await inspectPackage(ctx, 'acme/collection/agents/planner.agent.md');
+    expect(info.summary).toMatchObject({
+      name: 'planner',
+      agents: ['planner'],
+      description: 'Plans a change before it is made.',
+    });
+  });
+
   it('inspects a package without installing anything', async () => {
     const repo = await gitRepo(demoPackage('1.0.0'), 'v1.0.0');
     const ctx = await testContext({ [ID]: repo.dir });

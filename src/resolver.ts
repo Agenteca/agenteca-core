@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import semver from 'semver';
 import { cloneUrl, type DepRef, depIdentity, isVirtualFile } from './depref.js';
@@ -18,6 +18,7 @@ import type { LockEntry } from './lockfile.js';
 import type { Manifest } from './manifest.js';
 import { type PackageContent, readPackage } from './package.js';
 import { t } from './i18n.js';
+import { splitFrontmatter } from './yaml.js';
 
 export interface ResolveOptions {
   git: GitOptions;
@@ -413,6 +414,13 @@ async function resolveGit(
     );
     pkg.dir = synthetic;
     pkg.content = await readPackage(synthetic, base.replace(/\.(agent|prompt|instructions)\.md$/, ''));
+    // With no manifest, the description of the file (front matter) describes the package.
+    if (!pkg.content.description) {
+      const text = await readFile(path.join(synthetic, '.apm', sub, base), 'utf8');
+      const description = splitFrontmatter(text, base).frontmatter?.description;
+      if (typeof description === 'string' && description.trim())
+        pkg.content.description = description.trim().slice(0, 1024);
+    }
   } else {
     pkg.dir = ref.virtualPath ? path.join(repoDir, ...ref.virtualPath.split('/')) : repoDir;
     pkg.content = await readPackage(pkg.dir, shortName);
