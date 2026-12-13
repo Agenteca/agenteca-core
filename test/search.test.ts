@@ -52,4 +52,31 @@ describe('searchRegistries', () => {
     expect(found.failures).toEqual([]);
     expect(found.entries.map((e) => e.name)).toEqual(['pdf', 'openai-pdf', 'canvas-design', 'docx']);
   });
+
+  it('finds the packages of a publisher by the source', async () => {
+    const items = [
+      { name: 'pdf', source: 'anthropics/skills/skills/pdf' },
+      { name: 'yeet', source: 'openai/skills/skills/.curated/yeet', description: 'Commit and push' },
+      { name: 'code-review', source: 'anthropics/claude-plugins-official/plugins/code-review' },
+    ];
+    const fetchFake = (async () =>
+      new Response(JSON.stringify({ items, total: items.length }), {
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    const search = async (query: string) =>
+      (
+        await searchRegistries(
+          [{ name: 'agenteca', kind: 'server', url: 'https://catalog.example' }],
+          query,
+          {
+            git: {},
+            home: '/nonexistent',
+            cwd: '/nonexistent',
+            fetch: fetchFake,
+          } as never,
+        )
+      ).entries.map((e) => e.name);
+    expect(await search('anthropic')).toEqual(['pdf', 'code-review']);
+    expect(await search('openai')).toEqual(['yeet']);
+  });
 });

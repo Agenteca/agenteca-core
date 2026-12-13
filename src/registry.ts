@@ -154,7 +154,8 @@ export async function loadCatalog(
 export function matchesQuery(entry: CatalogEntry, query: string): boolean {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
-  const hay = [entry.name, entry.description ?? '', ...(entry.tags ?? []), entry.category ?? '']
+  // The source names the publisher (anthropics/skills/…): searching for it finds its packages.
+  const hay = [entry.name, entry.description ?? '', ...(entry.tags ?? []), entry.category ?? '', entry.source]
     .join(' ')
     .toLowerCase();
   return terms.every((t) => hay.includes(t));
@@ -162,7 +163,7 @@ export function matchesQuery(entry: CatalogEntry, query: string): boolean {
 
 /**
  * How well an entry answers a query, lower is better: 0 its name is the query, 1 every term is in
- * its name, 2 every term is in its name, tags or category, 3 the description is needed.
+ * its name, 2 every term is in its name, tags or category, 3 the description or the source is needed.
  */
 export function relevance(entry: CatalogEntry, query: string): number {
   const q = query.trim().toLowerCase().replace(/\s+/g, ' ');

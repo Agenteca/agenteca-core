@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
+### Fixed
+
+- `matchesQuery()` also searches the source of an entry, which names its publisher: searching for `anthropic` or `openai` finds their packages (they rank after the ones whose name or labels match).
+
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed
