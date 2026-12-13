@@ -122,18 +122,29 @@ export async function lsRemote(url: string): Promise<RemoteRefs> {
   return refs;
 }
 
-/** Creates or updates the local mirror of a repository; returns its git folder. */
+/**
+ * Branches and tags only. A full mirror would also bring every pull request of the repository
+ * (GitHub publishes them as `refs/pull/*`): hundreds of megabytes for a popular repository.
+ */
+const MIRROR_REFSPECS = ['+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'];
+
+/** Creates or updates the local copy of a repository (bare, branches and tags); returns its git folder. */
 export async function ensureMirror(url: string, opts: GitOptions, refresh = true): Promise<string> {
   const dir = path.join(opts.cacheDir, 'git', createHash('sha256').update(url).digest('hex').slice(0, 32));
   if (existsSync(path.join(dir, 'HEAD'))) {
-    if (refresh)
-      await git(['--git-dir', dir, 'fetch', '--quiet', '--prune', '--force', 'origin', '+refs/*:refs/*']);
-    return dir;
+    // A copy made by ahub 0.2.2 or earlier is a full mirror, pull requests included: made again.
+    if (!(await isFullMirror(dir))) {
+      if (refresh)
+        await git(['--git-dir', dir, 'fetch', '--quiet', '--prune', '--force', 'origin', ...MIRROR_REFSPECS]);
+      return dir;
+    }
   }
   await mkdir(path.dirname(dir), { recursive: true });
   const tmp = await mkdtemp(`${dir}.tmp-`);
   try {
-    await git(['clone', '--quiet', '--mirror', '--', url, tmp]);
+    // A bare clone also records the default branch as HEAD.
+    await git(['clone', '--quiet', '--bare', '--', url, tmp]);
+    await git(['--git-dir', tmp, 'fetch', '--quiet', '--force', 'origin', MIRROR_REFSPECS[1]!]);
     await rm(dir, { recursive: true, force: true });
     const { rename } = await import('node:fs/promises');
     await rename(tmp, dir);
@@ -142,6 +153,28 @@ export async function ensureMirror(url: string, opts: GitOptions, refresh = true
     throw e;
   }
   return dir;
+}
+
+async function isFullMirror(gitDir: string): Promise<boolean> {
+  try {
+    return (await git(['--git-dir', gitDir, 'config', '--get', 'remote.origin.mirror'])).trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetches one commit that no branch or tag leads to (a pull request, for example), when the
+ * repository allows it. Returns whether the commit is now there.
+ */
+export async function fetchCommit(gitDir: string, commit: string): Promise<boolean> {
+  if (!/^[0-9a-f]{40}$/.test(commit)) return false;
+  try {
+    await git(['--git-dir', gitDir, 'fetch', '--quiet', 'origin', commit]);
+  } catch {
+    return false;
+  }
+  return hasCommit(gitDir, commit);
 }
 
 export async function hasCommit(gitDir: string, commit: string): Promise<boolean> {

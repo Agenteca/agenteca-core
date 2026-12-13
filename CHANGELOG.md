@@ -5,19 +5,23 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-13
+
+### Fixed
+
+- The local copy of a package repository holds its branches and tags only (`git clone --bare`), no longer every pull request GitHub publishes (`refs/pull/*`): 6.7 MB instead of 460 MB for `anthropics/skills`, and its first reading takes about 4 seconds instead of 75. Copies made by earlier versions are made again once. A commit that only a pull request leads to is fetched on demand (`fetchCommit()`).
+
 ## [0.2.2] - 2026-12-13
 
 ### Fixed
 
 - `matchesQuery()` also searches the source of an entry, which names its publisher: searching for `anthropic` or `openai` finds their packages (they rank after the ones whose name or labels match).
 
-
 ## [0.2.1] - 2026-12-13
 
 ### Fixed
 
 - `searchRegistries()` returns the most relevant entries first: the exact name, then the names, tags and category that contain every term, then the descriptions; equally relevant entries by GitHub stars, then installs (`relevance()`, `rankEntries()`). Results used to come in the order of the catalog listing.
-
 
 ## [0.2.0] - 2026-12-13
 

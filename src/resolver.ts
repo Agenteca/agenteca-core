@@ -5,6 +5,7 @@ import { cloneUrl, type DepRef, depIdentity, isVirtualFile } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import {
   ensureMirror,
+  fetchCommit,
   type GitOptions,
   hasCommit,
   lsRemote,
@@ -373,7 +374,7 @@ async function resolveGit(
   let gitDir = await ensureMirror(url, opts.git, false);
   if (!(await hasCommit(gitDir, pkg.commit!))) {
     gitDir = await ensureMirror(url, opts.git, true);
-    if (!(await hasCommit(gitDir, pkg.commit!))) {
+    if (!(await hasCommit(gitDir, pkg.commit!)) && !(await fetchCommit(gitDir, pkg.commit!))) {
       throw new AhubError(
         'RESOLUTION_FAILED',
         t('{0}: commit {1} cannot be found in the repository', [identity, pkg.commit]),
