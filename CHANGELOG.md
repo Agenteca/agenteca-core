@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-13
+
 ### Fixed
 
 - A package made of a single file (an agent, a prompt or instructions in a folder of a larger repository) takes the `description` of the front matter of that file when it has no manifest: such agents used to have no description.

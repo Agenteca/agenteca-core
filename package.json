@@ -1,6 +1,6 @@
 {
   "name": "@agenteca/core",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Agenteca library: OpenAPM manifest and lockfile, version resolution, per-tool adapters, security scan, marketplaces.",
   "license": "Apache-2.0",
   "author": "Agenteca <agenteca@proton.me>",
