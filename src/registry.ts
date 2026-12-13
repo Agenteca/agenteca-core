@@ -160,13 +160,46 @@ export function matchesQuery(entry: CatalogEntry, query: string): boolean {
   return terms.every((t) => hay.includes(t));
 }
 
+/**
+ * How well an entry answers a query, lower is better: 0 its name is the query, 1 every term is in
+ * its name, 2 every term is in its name, tags or category, 3 the description is needed.
+ */
+export function relevance(entry: CatalogEntry, query: string): number {
+  const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  const terms = q.split(' ').filter(Boolean);
+  if (terms.length === 0) return 3;
+  const name = entry.name.toLowerCase();
+  if (name === q || name === q.replace(/ /g, '-')) return 0;
+  if (terms.every((t) => name.includes(t))) return 1;
+  const labels = [name, ...(entry.tags ?? []), entry.category ?? ''].join(' ').toLowerCase();
+  if (terms.every((t) => labels.includes(t))) return 2;
+  return 3;
+}
+
+/**
+ * Most relevant entries first. Equally relevant ones go by popularity (GitHub stars, then installs),
+ * then keep the order of their registries.
+ */
+export function rankEntries<T extends CatalogEntry>(entries: T[], query: string): T[] {
+  return entries
+    .map((entry, index) => ({ entry, index, score: relevance(entry, query) }))
+    .sort(
+      (a, b) =>
+        a.score - b.score ||
+        (b.entry.stars ?? 0) - (a.entry.stars ?? 0) ||
+        (b.entry.installs ?? 0) - (a.entry.installs ?? 0) ||
+        a.index - b.index,
+    )
+    .map((x) => x.entry);
+}
+
 export interface SearchResult {
   entries: RegistryEntry[];
   /** Failed registries: the search goes on with the others, the failure is reported. */
   failures: Array<{ registry: string; message: string }>;
 }
 
-/** Searches every configured registry (or a single one). */
+/** Searches every configured registry (or a single one); the most relevant entries come first. */
 export async function searchRegistries(
   registries: RegistryConfig[],
   query: string,
@@ -189,5 +222,6 @@ export async function searchRegistries(
       result.failures.push({ registry: reg.name, message: e instanceof Error ? e.message : String(e) });
     }
   }
+  if (query.trim()) result.entries = rankEntries(result.entries, query);
   return result;
 }

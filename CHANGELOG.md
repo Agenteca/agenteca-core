@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+### Fixed
+
+- `searchRegistries()` returns the most relevant entries first: the exact name, then the names, tags and category that contain every term, then the descriptions; equally relevant entries by GitHub stars, then installs (`relevance()`, `rankEntries()`). Results used to come in the order of the catalog listing.
+
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
