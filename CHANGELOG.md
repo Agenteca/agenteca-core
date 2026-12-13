@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - OpenCode target (`opencode`): subagents, commands and instructions in `.opencode/` (`~/.config/opencode/` in user scope), skills in `.agents/skills/`, MCP servers and instruction paths merged into `opencode.json` (or an existing `opencode.jsonc`). Hooks are reported, not deployed. Adapters receive `exists()` to merge into the configuration file in use; merged files can be of kind `instructions`.
