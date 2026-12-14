@@ -10,6 +10,7 @@ import {
   discardInstall,
   ensureMirror,
   inspectPackage,
+  inspectServedPackage,
   listInstalled,
   listOutdated,
   loadLock,
@@ -465,6 +466,55 @@ describe('cycle de vie complet', () => {
     );
     expect(info.blocked).toBe(false);
     expect(await listTree(ctx.root)).toEqual([]);
+  });
+
+  it('reads a package from the files a catalog serves exactly as from git', async () => {
+    const files = demoPackage('1.0.0');
+    const repo = await gitRepo(files, 'v1.0.0');
+    const ctx = await testContext({ [ID]: repo.dir });
+    const fromGit = await inspectPackage(ctx, 'acme/demo-pack#v1.0.0', { includeText: true });
+    const served = Object.entries(files).map(([p, content]) => ({
+      path: p,
+      size: Buffer.byteLength(content),
+      content,
+    }));
+    const fromServer = await inspectServedPackage(
+      'acme/demo-pack#v1.0.0',
+      served,
+      { commit: fromGit.commit!, treeSha256: fromGit.treeSha256! },
+      { includeText: true },
+    );
+    expect(fromServer.summary).toEqual(fromGit.summary);
+    expect(fromServer.dependencies).toEqual(fromGit.dependencies);
+    expect(fromServer.findings).toEqual(fromGit.findings);
+    expect(fromServer.files).toEqual([...fromGit.files].sort((a, b) => (a.path < b.path ? -1 : 1)));
+    expect(fromServer).toMatchObject({
+      dep: fromGit.dep,
+      identity: fromGit.identity,
+      commit: fromGit.commit,
+      treeSha256: fromGit.treeSha256,
+      blocked: false,
+    });
+  });
+
+  it('reads a single-file package served by a catalog, and refuses paths out of the package', async () => {
+    const info = await inspectServedPackage('acme/collection/agents/planner.agent.md', [
+      {
+        path: '.apm/agents/planner.agent.md',
+        size: 60,
+        content: '---\ndescription: Plans a change before it is made.\n---\nPlan first.\n',
+      },
+    ]);
+    expect(info.summary).toMatchObject({
+      name: 'planner',
+      agents: ['planner'],
+      description: 'Plans a change before it is made.',
+    });
+    expect(info.files).toEqual([{ path: '.apm/agents/planner.agent.md', size: 60 }]);
+    for (const bad of ['../evil.md', '/etc/passwd', 'a/../../b', 'a\\b', ''])
+      await expect(
+        inspectServedPackage('acme/demo-pack', [{ path: bad, size: 1, content: 'x' }]),
+      ).rejects.toMatchObject({ code: 'PACKAGE_INVALID' });
   });
 
   it('reports errors with a stable code', async () => {

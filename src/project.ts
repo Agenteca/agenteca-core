@@ -15,7 +15,7 @@ import {
   type PreparedDeploy,
   type PriorPackageState,
 } from './deploy.js';
-import { canonicalDepString, type DepRef, depIdentity, parseDepString } from './depref.js';
+import { canonicalDepString, type DepRef, depIdentity, isVirtualFile, parseDepString } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { defaultCacheDir, type GitOptions } from './git.js';
 import {
@@ -29,10 +29,11 @@ import {
   serializeLockfile,
 } from './lockfile.js';
 import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
-import { type PackageSummary, summarizePackage } from './package.js';
+import { type PackageSummary, readPackage, summarizePackage } from './package.js';
 import { checkOutdated, type OutdatedInfo, resolveAll, type ResolvedPackage } from './resolver.js';
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { t } from './i18n.js';
+import { splitFrontmatter } from './yaml.js';
 
 export const AHUB_VERSION = '0.2.4';
 
@@ -652,5 +653,85 @@ export async function inspectPackage(
     return out;
   } finally {
     await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+/** A file of a package as an Agenteca server gives it: `content` is null for a binary or large file. */
+export interface ServedFile {
+  path: string;
+  size: number;
+  content: string | null;
+}
+
+/** A relative path inside the package, with no way out of its folder. */
+function safeRelativePath(p: string): string | undefined {
+  if (!p || p.length > 1024 || p.includes('\\') || p.includes('\0') || p.startsWith('/')) return undefined;
+  const parts = p.split('/');
+  if (parts.some((x) => x === '' || x === '.' || x === '..' || /^[A-Za-z]:$/.test(x))) return undefined;
+  return parts.join('/');
+}
+
+/**
+ * Reads a package from the files of an indexed version, as an Agenteca server serves them (the folder
+ * of the package, already rebuilt for a single-file package): the same analysis and the same local
+ * security scan as `inspectPackage`, with no git. Used to show a package of a catalog quickly;
+ * installing still resolves it with git.
+ */
+export async function inspectServedPackage(
+  dep: string,
+  files: ServedFile[],
+  meta: { commit?: string; treeSha256?: string } = {},
+  opts: { includeText?: boolean } = {},
+): Promise<PackageInspection> {
+  const ref = parseDepString(dep);
+  if (ref.kind !== 'git') throw new AhubError('USAGE', t('not a git package: {0}', [dep]));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ahub-served-'));
+  try {
+    const listed: InspectedFile[] = [];
+    for (const f of files) {
+      const rel = safeRelativePath(f.path);
+      if (!rel)
+        throw new AhubError('PACKAGE_INVALID', t('invalid file path from the catalog: {0}', [f.path]));
+      const entry: InspectedFile = { path: rel, size: f.size };
+      if (f.content !== null) {
+        const target = path.join(dir, ...rel.split('/'));
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, f.content);
+        const bytes = Buffer.byteLength(f.content);
+        if (opts.includeText && bytes <= 256 * 1024 && !f.content.includes('\0')) entry.text = f.content;
+      }
+      listed.push(entry);
+    }
+    const single =
+      ref.virtualPath && isVirtualFile(ref.virtualPath) ? path.posix.basename(ref.virtualPath) : '';
+    const shortName = single
+      ? single.replace(/\.(agent|prompt|instructions)\.md$/, '')
+      : ref.virtualPath
+        ? ref.virtualPath.split('/').pop()!
+        : ref.repo!;
+    const content = await readPackage(dir, shortName);
+    // A single file with no manifest: its front matter describes the package (as with git).
+    if (single && !content.description) {
+      const file = files.find((f) => f.path.endsWith(`/${single}`) && f.content !== null);
+      const description = file ? splitFrontmatter(file.content!, single).frontmatter?.description : undefined;
+      if (typeof description === 'string' && description.trim())
+        content.description = description.trim().slice(0, 1024);
+    }
+    const findings = scanFiles(content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes })));
+    const out: PackageInspection = {
+      dep: canonicalDepString(ref),
+      identity: depIdentity(ref),
+      summary: summarizePackage(content),
+      dependencies: (content.manifest?.apm ?? []).map((d) => canonicalDepString(d)),
+      files: listed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+      findings,
+      blocked: hasBlocking(findings),
+      diagnostics: content.diagnostics,
+    };
+    if (meta.commit && /^[0-9a-f]{40}$/.test(meta.commit)) out.commit = meta.commit;
+    if (meta.treeSha256) out.treeSha256 = meta.treeSha256;
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }

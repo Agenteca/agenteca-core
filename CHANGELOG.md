@@ -8,6 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 ### Added
 
 - A package of an Agenteca server keeps its address in the API of that server (`apiUrl` of the catalog entry), where its files can be read without cloning its repository.
+- `inspectServedPackage`: reads a package from the files of an indexed version as an Agenteca server serves them, with the same analysis and the same local security scan as `inspectPackage`, and no git. A file path that would leave the package folder is refused.
 
 ## [0.2.4] - 2026-12-13
 
