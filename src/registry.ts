@@ -134,6 +134,8 @@ export async function loadCatalog(
       if (typeof it.stars === 'number' && Number.isInteger(it.stars) && it.stars >= 0) e.stars = it.stars;
       if (typeof it.installs === 'number' && Number.isInteger(it.installs) && it.installs > 0)
         e.installs = it.installs;
+      if (typeof it.id === 'number' && Number.isInteger(it.id) && it.id > 0)
+        e.apiUrl = `${base}/api/v1/packages/${it.id}`;
       const rating = it.rating as { average?: unknown; count?: unknown } | null | undefined;
       if (
         rating &&

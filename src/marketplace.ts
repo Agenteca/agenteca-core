@@ -26,6 +26,11 @@ export interface CatalogEntry {
   rating?: { average: number; count: number };
   /** Installs reported to the catalog by ahub, when there are some (Agenteca servers). */
   installs?: number;
+  /**
+   * Address of the package in the API of its Agenteca server (`…/api/v1/packages/<id>`): there,
+   * its files can be read without cloning the repository.
+   */
+  apiUrl?: string;
 }
 
 export interface Catalog {

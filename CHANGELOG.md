@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- A package of an Agenteca server keeps its address in the API of that server (`apiUrl` of the catalog entry), where its files can be read without cloning its repository.
+
 ## [0.2.4] - 2026-12-13
 
 ### Fixed
