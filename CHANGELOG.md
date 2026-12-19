@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+### Changed
+
+- Version aligned with `@agenteca/cli` 0.3.0 (`ahub login` and `ahub publish`); no change in the library.
+
 ## [0.2.5] - 2026-12-14
 
 ### Added
