@@ -421,6 +421,255 @@ describe('adaptateur OpenCode', () => {
   });
 });
 
+describe('adaptateur Qwen Code', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('qwen');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.qwen/agents/reviewer.md',
+      '.qwen/commands/summarize.md',
+      '.qwen/settings.json',
+    ]);
+    expect(splitFrontmatter(snapshot['.qwen/agents/reviewer.md']!, 'a').frontmatter).toEqual({
+      name: 'reviewer',
+      description: 'Relit le code.',
+      tools: ['read', 'search'],
+    });
+    expect(JSON.parse(snapshot['.qwen/settings.json']!)).toEqual({
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5 }] }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+      },
+      mcpServers: {
+        'demo-server': {
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      },
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('writes a remote server under httpUrl and uses ~/.qwen in user scope', async () => {
+    const content = await demoContent();
+    content.mcp = [{ name: 'remote', registry: false, transport: 'http', url: 'https://example.com/mcp' }];
+    const res = ADAPTERS.qwen(content, { scope: 'user', packageSlug: 'demo-pack', legacySkillPaths: true });
+    expect(res.files.map((f) => f.path)).toContain('.qwen/skills/hello-skill/SKILL.md');
+    const mcp = res.merges.find((m) => m.kind === 'mcp')!;
+    expect(mcp.path).toBe('.qwen/settings.json');
+    expect(mcp.entries[0]!.value).toEqual({ httpUrl: 'https://example.com/mcp' });
+  });
+});
+
+describe('adaptateur Qoder', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after } = await deployAndRemove('qoder');
+    expect(deployed).toEqual([
+      '.mcp.json',
+      '.qoder/agents/reviewer.md',
+      '.qoder/commands/summarize.md',
+      '.qoder/rules/style.md',
+      '.qoder/settings.json',
+      '.qoder/skills/hello-skill/SKILL.md',
+      '.qoder/skills/hello-skill/references/notes.md',
+    ]);
+    expect(splitFrontmatter(snapshot['.qoder/rules/style.md']!, 'r').frontmatter).toEqual({
+      description: 'Style de code.',
+      trigger: 'glob',
+      glob: '**/*.ts',
+    });
+    expect(splitFrontmatter(snapshot['.qoder/commands/summarize.md']!, 'c').frontmatter).toEqual({
+      description: 'Résume un fichier.',
+    });
+    expect(Object.keys(JSON.parse(snapshot['.qoder/settings.json']!).hooks)).toEqual(['PreToolUse', 'Stop']);
+    expect(after).toEqual([]);
+  });
+
+  it('keeps MCP servers in ~/.qoder/settings.json in user scope', async () => {
+    const { deployed, after } = await deployAndRemove('qoder', 'user');
+    expect(deployed).not.toContain('.mcp.json');
+    expect(deployed).toContain('.qoder/settings.json');
+    expect(after).toEqual([]);
+  });
+});
+
+describe('adaptateur CodeBuddy', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after } = await deployAndRemove('codebuddy');
+    expect(deployed).toEqual([
+      '.codebuddy/agents/reviewer.md',
+      '.codebuddy/commands/summarize.md',
+      '.codebuddy/rules/style.md',
+      '.codebuddy/settings.json',
+      '.codebuddy/skills/hello-skill/SKILL.md',
+      '.codebuddy/skills/hello-skill/references/notes.md',
+      '.mcp.json',
+    ]);
+    expect(splitFrontmatter(snapshot['.codebuddy/agents/reviewer.md']!, 'a').frontmatter).toEqual({
+      name: 'reviewer',
+      description: 'Relit le code.',
+      tools: 'read, search',
+    });
+    expect(splitFrontmatter(snapshot['.codebuddy/rules/style.md']!, 'r').frontmatter).toEqual({
+      alwaysApply: false,
+      paths: ['**/*.ts'],
+    });
+    expect(splitFrontmatter(snapshot['.codebuddy/commands/summarize.md']!, 'c').frontmatter).toEqual({
+      description: 'Résume un fichier.',
+      'argument-hint': '<fichier>',
+    });
+    expect(after).toEqual([]);
+  });
+
+  it('writes MCP to ~/.codebuddy/.mcp.json in user scope', async () => {
+    const { deployed, after } = await deployAndRemove('codebuddy', 'user');
+    expect(deployed).toContain('.codebuddy/.mcp.json');
+    expect(deployed).not.toContain('.mcp.json');
+    expect(after).toEqual([]);
+  });
+});
+
+describe('adaptateur Kimi Code', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('kimi');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.kimi-code/agents/reviewer.md',
+      '.kimi-code/mcp.json',
+    ]);
+    expect(JSON.parse(snapshot['.kimi-code/mcp.json']!)).toEqual({
+      mcpServers: {
+        'demo-server': {
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      },
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'COMMAND_TARGET_UNSUPPORTED',
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+      'HOOK_PROJECT_SCOPE_UNSUPPORTED',
+      'MCP_VARIABLES_NOT_EXPANDED',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('adds hooks as [[hooks]] tables of ~/.kimi-code/config.toml and keeps the user ones', async () => {
+    const seed = {
+      '.kimi-code/config.toml': 'default_model = "k3"\n\n[[hooks]]\nevent = "Stop"\ncommand = "echo perso"\n',
+    };
+    const { snapshot, after, root } = await deployAndRemove('kimi', 'user', seed);
+    const config = parseToml(snapshot['.kimi-code/config.toml']!) as {
+      default_model: string;
+      hooks: unknown[];
+    };
+    expect(config.default_model).toBe('k3');
+    expect(config.hooks).toEqual([
+      { event: 'Stop', command: 'echo perso' },
+      { event: 'PreToolUse', matcher: 'Bash', command: 'echo avant', timeout: 5 },
+      { event: 'Stop', command: 'echo fin' },
+    ]);
+    expect(after).toEqual(['.kimi-code/config.toml']);
+    expect(await readFile(path.join(root, '.kimi-code/config.toml'), 'utf8')).toBe(
+      seed['.kimi-code/config.toml'],
+    );
+  });
+});
+
+describe('adaptateur TRAE', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('trae');
+    expect(deployed).toEqual([
+      '.trae/commands/summarize.md',
+      '.trae/hooks.json',
+      '.trae/mcp.json',
+      '.trae/rules/style.md',
+      '.trae/skills/hello-skill/SKILL.md',
+      '.trae/skills/hello-skill/references/notes.md',
+    ]);
+    expect(splitFrontmatter(snapshot['.trae/rules/style.md']!, 'r').frontmatter).toEqual({
+      description: 'Style de code.',
+      globs: '**/*.ts',
+      alwaysApply: false,
+    });
+    expect(splitFrontmatter(snapshot['.trae/commands/summarize.md']!, 'c').frontmatter).toEqual({
+      name: 'summarize',
+      description: 'Résume un fichier.',
+    });
+    expect(JSON.parse(snapshot['.trae/hooks.json']!)).toEqual({
+      version: 1,
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5 }] }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+      },
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_TARGET_UNSUPPORTED',
+      'MCP_VARIABLES_NOT_EXPANDED',
+      'MCP_PROJECT_SWITCH',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('writes user rules without front matter and leaves user MCP servers to TRAE', async () => {
+    const { deployed, snapshot, res, after } = await deployAndRemove('trae', 'user');
+    expect(deployed).toContain('.trae/user_rules/style.md');
+    expect(deployed).not.toContain('.trae/mcp.json');
+    expect(snapshot['.trae/user_rules/style.md']).toBe('Utilise des noms explicites.\n');
+    expect(res.diagnostics.map((d) => d.code)).toContain('MCP_USER_SCOPE_UNSUPPORTED');
+    expect(after).toEqual([]);
+  });
+});
+
+describe('adaptateur ZCode', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after } = await deployAndRemove('zcode');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.zcode/agents/reviewer.md',
+      '.zcode/commands/summarize.md',
+      '.zcode/config.json',
+    ]);
+    expect(JSON.parse(snapshot['.zcode/config.json']!)).toEqual({
+      hooks: {
+        events: {
+          PreToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeoutMs: 5000 }] },
+          ],
+          Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+        },
+      },
+      mcp: {
+        servers: {
+          'demo-server': {
+            command: 'npx',
+            args: ['-y', '@example/demo-mcp'],
+            env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+          },
+        },
+      },
+    });
+    expect(after).toEqual([]);
+  });
+
+  it('uses ~/.zcode/cli/config.json and ~/.zcode/skills in user scope', async () => {
+    const { deployed, after } = await deployAndRemove('zcode', 'user');
+    expect(deployed).toContain('.zcode/cli/config.json');
+    expect(deployed).toContain('.zcode/skills/hello-skill/SKILL.md');
+    expect(after).toEqual([]);
+  });
+});
+
 describe('multi-target deployment', () => {
   it('shares a single copy of the skills between Codex, Copilot and Cursor', async () => {
     const root = await tmpDir();
@@ -458,6 +707,27 @@ describe('multi-target deployment', () => {
     await expect(prepareDeploy(root, [bad('.claude/agents/x.md')], [])).rejects.toThrowError(/symbolic link/);
   });
 
+  it('shares the .mcp.json entry between Claude Code, Qoder and CodeBuddy', async () => {
+    const root = await tmpDir();
+    const content = await demoContent();
+    const ops: PackageOps = { identity: 'id', name: 'demo-pack', files: [], merges: [] };
+    for (const t of ['claude', 'qoder', 'codebuddy'] as Target[]) {
+      const r = ADAPTERS[t](content, { scope: 'project', packageSlug: 'demo-pack' });
+      ops.files.push(...r.files);
+      ops.merges.push(...r.merges);
+    }
+    const prepared = await prepareDeploy(root, [ops], []);
+    expect(prepared.plan.conflicts).toEqual([]);
+    await applyDeploy(prepared);
+    const mcp = JSON.parse(await readFile(path.join(root, '.mcp.json'), 'utf8'));
+    expect(Object.keys(mcp.mcpServers)).toEqual(['demo-server']);
+    const record = prepared.records.get('id')!;
+    await applyDeploy(
+      await prepareDeploy(root, [], [{ identity: 'id', files: record.files, merged: record.merged }]),
+    );
+    expect(await listTree(root)).toEqual([]);
+  });
+
   it('detects the tools present in a project', async () => {
     const root = await tmpDir();
     expect(detectTargets(root, 'project')).toEqual([]);
@@ -467,5 +737,7 @@ describe('multi-target deployment', () => {
       '.github/copilot-instructions.md': 'x',
     });
     expect(detectTargets(root, 'project')).toEqual(['claude', 'copilot', 'cursor']);
+    await writeTree(root, { 'QWEN.md': 'x', '.kimi-code/mcp.json': '{}', '.trae/rules/a.md': 'x' });
+    expect(detectTargets(root, 'project')).toEqual(['claude', 'copilot', 'cursor', 'kimi', 'qwen', 'trae']);
   });
 });

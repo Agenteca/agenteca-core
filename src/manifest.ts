@@ -27,8 +27,35 @@ export const CANONICAL_TARGETS = [
 ] as const;
 
 /** Targets for which Agenteca provides an adapter. */
-export const SUPPORTED_TARGETS = ['claude', 'codex', 'copilot', 'cursor', 'opencode'] as const;
+export const SUPPORTED_TARGETS = [
+  'claude',
+  'codex',
+  'copilot',
+  'cursor',
+  'opencode',
+  'codebuddy',
+  'kimi',
+  'qoder',
+  'qwen',
+  'trae',
+  'zcode',
+] as const;
 export type Target = (typeof SUPPORTED_TARGETS)[number];
+
+/** Product names of the targets, for messages and interfaces. */
+export const TARGET_LABELS: Record<Target, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  copilot: 'GitHub Copilot',
+  cursor: 'Cursor',
+  opencode: 'OpenCode',
+  codebuddy: 'CodeBuddy',
+  kimi: 'Kimi Code',
+  qoder: 'Qoder',
+  qwen: 'Qwen Code',
+  trae: 'TRAE',
+  zcode: 'ZCode',
+};
 
 const TARGET_ALIASES: Record<string, string> = { vscode: 'copilot', agents: 'copilot' };
 const VENDOR_TARGET_RE = /^x-[a-z][a-z0-9-]*-[a-z][a-z0-9-]*$/;
@@ -86,7 +113,12 @@ export function normalizeTargets(value: unknown, file: string): string[] | undef
       .map((t) => t.trim())
       .filter(Boolean)) {
       const target = TARGET_ALIASES[token] ?? token;
-      if (!(CANONICAL_TARGETS as readonly string[]).includes(target) && !VENDOR_TARGET_RE.test(target)) {
+      // Beyond the canonical OpenAPM identifiers, the targets ahub supports are accepted (extension).
+      if (
+        !(CANONICAL_TARGETS as readonly string[]).includes(target) &&
+        !(SUPPORTED_TARGETS as readonly string[]).includes(target) &&
+        !VENDOR_TARGET_RE.test(target)
+      ) {
         invalid(file, t('unknown target "{0}"', [token]));
       }
       if (!out.includes(target)) out.push(target);

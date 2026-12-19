@@ -190,9 +190,9 @@ export function selectTargets(
   if (detected.length > 0) return detected;
   throw new AhubError(
     'NO_TARGET',
-    t(
-      'no target tool detected. Name one with --tool (claude, codex, copilot, cursor) or declare "targets:" in apm.yml.',
-    ),
+    t('no target tool detected. Name one with --tool ({0}) or declare "targets:" in apm.yml.', [
+      SUPPORTED_TARGETS.join(', '),
+    ]),
   );
 }
 

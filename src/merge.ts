@@ -193,9 +193,11 @@ function splitBlock(
 function renderTomlEntries(entries: MergedEntryRecord[]): string {
   return entries
     .map((e) => {
-      let nested: Record<string, unknown> = e.value as Record<string, unknown>;
+      // An item added to a list is written as an array of tables (`[[hooks]]`): TOML joins it to the
+      // items of the same list declared elsewhere in the file.
+      let nested: unknown = e.type === 'append' ? [e.value] : e.value;
       for (let i = e.keyPath.length - 1; i >= 0; i--) nested = { [e.keyPath[i]!]: nested };
-      return tomlStringify(nested).trim();
+      return tomlStringify(nested as Record<string, unknown>).trim();
     })
     .join('\n\n');
 }
@@ -256,6 +258,19 @@ export function mergeToml(
   const owned: MergedEntryRecord[] = [];
   for (const entry of entries) {
     const current = getIn(outside, entry.keyPath);
+    if (entry.type === 'append') {
+      if (current !== undefined && !Array.isArray(current)) {
+        conflicts.push({
+          keyPath: entry.keyPath,
+          reason: 'foreign',
+          message: t('"{0}" is not a list', [entry.keyPath.join('.')]),
+        });
+      } else if (!(Array.isArray(current) && current.some((item) => deepEqual(item, entry.value)))) {
+        owned.push(entry);
+      }
+      // identical item already in the list outside the block: nothing to write or to own
+      continue;
+    }
     if (current === undefined) owned.push(entry);
     else if (!deepEqual(current, entry.value)) {
       conflicts.push({

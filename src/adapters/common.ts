@@ -1,7 +1,9 @@
 import type { Diagnostic } from '../errors.js';
 import type { McpDependency, Target } from '../manifest.js';
 import type { HookGroup, HookPrimitive, PackageContent, SkillPrimitive, TextPrimitive } from '../package.js';
+import type { MergedEntryRecord } from '../lockfile.js';
 import type { AdapterContext, AdapterResult, ExecutableNotice, FileOp } from './types.js';
+import { withFrontmatter } from '../yaml.js';
 import { t } from '../i18n.js';
 
 export function emptyResult(): AdapterResult {
@@ -73,7 +75,7 @@ export function unparsedFrontmatterDiagnostic(agent: TextPrimitive, target: Targ
 }
 
 /** Table of hook events: canonical name (Claude form) → native name per target. */
-const HOOK_EVENTS: Record<string, Record<Target, string | null>> = {
+const HOOK_EVENTS: Record<string, Partial<Record<Target, string | null>>> = {
   SessionStart: {
     claude: 'SessionStart',
     codex: 'SessionStart',
@@ -133,6 +135,26 @@ const HOOK_EVENTS: Record<string, Record<Target, string | null>> = {
   },
 };
 
+/**
+ * Targets that name their hook events like Claude Code: every canonical event (`'all'`) or only
+ * the documented ones. Checked in the official documentation on 19 December 2026.
+ */
+const CLAUDE_FORM_EVENTS: Partial<Record<Target, readonly string[] | 'all'>> = {
+  codebuddy: 'all',
+  kimi: 'all',
+  qoder: 'all',
+  qwen: 'all',
+  trae: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'],
+  zcode: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'],
+};
+
+function nativeEvent(canonical: string, target: Target): string | null {
+  const row = HOOK_EVENTS[canonical]!;
+  if (target in row) return row[target] ?? null;
+  const form = CLAUDE_FORM_EVENTS[target];
+  return form === 'all' || form?.includes(canonical) ? canonical : null;
+}
+
 const HOOK_ALIASES: Record<string, string> = {
   sessionstart: 'SessionStart',
   sessionend: 'SessionEnd',
@@ -183,7 +205,7 @@ export function translateHooks(
   for (const h of hooks) {
     for (const [sourceEvent, groups] of Object.entries(h.events)) {
       const canonical = canonicalEvent(sourceEvent);
-      let event: string | null | undefined = canonical ? HOOK_EVENTS[canonical]![target] : undefined;
+      let event: string | null | undefined = canonical ? nativeEvent(canonical, target) : undefined;
       if (!event && opts.passUnknownEvents && /^[A-Z][A-Za-z]+$/.test(sourceEvent)) event = sourceEvent;
       if (!event) {
         skip(h, 'HOOK_EVENT_UNSUPPORTED', t('event "{0}" has no equivalent, skipped', [sourceEvent]));
@@ -301,4 +323,155 @@ export function deployableMcp(
 
 export function isRemote(m: McpDependency): boolean {
   return m.transport !== 'stdio';
+}
+
+/** Globs of the `applyTo` field of an instruction (string separated by commas, or list). */
+export function applyToGlobs(i: TextPrimitive): string[] {
+  const applyTo = i.frontmatter?.applyTo;
+  if (typeof applyTo === 'string') {
+    return applyTo
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean);
+  }
+  return Array.isArray(applyTo) ? applyTo.map(String) : [];
+}
+
+/**
+ * Subagent as a Markdown file with front matter (`name`, `description`, `tools`), the form shared by
+ * Claude Code and the tools that follow it. Tool names are specific to each product: they are passed
+ * as is and reported; a model alias (`sonnet`…) means nothing outside Claude Code, so it is dropped.
+ */
+export function markdownAgent(
+  a: TextPrimitive,
+  target: Target,
+  dir: string,
+  toolsFormat: 'list' | 'csv',
+): { file: FileOp; diagnostics: Diagnostic[] } {
+  const diagnostics: Diagnostic[] = [];
+  if (a.frontmatterError) diagnostics.push(unparsedFrontmatterDiagnostic(a, target));
+  const fm = a.frontmatter ?? {};
+  const out: Record<string, unknown> = {
+    name: a.name,
+    description: typeof fm.description === 'string' ? fm.description : `Agent ${a.name}`,
+  };
+  const reported: string[] = [];
+  const tools = toolList(fm.tools);
+  if (tools) {
+    out.tools = toolsFormat === 'csv' ? tools.join(', ') : tools;
+    reported.push('tools');
+  }
+  if (fm.model !== undefined && fm.model !== 'inherit') reported.push('model');
+  if (reported.length > 0) diagnostics.push(capabilityDiagnostic(a, target, reported));
+  return {
+    file: {
+      path: `${dir}/${a.name}.md`,
+      bytes: text(withFrontmatter(out, a.body)),
+      primitive: 'agent',
+      target,
+    },
+    diagnostics,
+  };
+}
+
+/** Command as a Markdown file, keeping only the listed front matter fields. */
+export function markdownCommand(p: TextPrimitive, target: Target, dir: string, keep: string[]): FileOp {
+  const fm = p.frontmatter ?? {};
+  const out: Record<string, unknown> = {};
+  for (const k of keep) if (fm[k] !== undefined) out[k] = fm[k];
+  return {
+    path: `${dir}/${p.name}.md`,
+    bytes: text(withFrontmatter(out, p.body)),
+    primitive: 'command',
+    target,
+  };
+}
+
+/** Hook groups in the Claude Code form: `hooks.<Event>[] = { matcher?, hooks: [{ type, command, timeout? }] }`. */
+export function claudeFormHookEntries(
+  hooks: TranslatedHook[],
+  keyPrefix: string[] = ['hooks'],
+): MergedEntryRecord[] {
+  return hooks.map((h) => {
+    const handler: Record<string, unknown> = { type: 'command', command: h.command };
+    if (h.timeout !== undefined) handler.timeout = h.timeout;
+    const group: Record<string, unknown> = h.matcher
+      ? { matcher: h.matcher, hooks: [handler] }
+      : { hooks: [handler] };
+    return { type: 'append' as const, keyPath: [...keyPrefix, h.event], value: group };
+  });
+}
+
+/** MCP server in the Claude Code form (`type`, `command`/`args`/`env` or `url`/`headers`). */
+export function claudeFormMcp(m: McpDependency): Record<string, unknown> {
+  const value: Record<string, unknown> = {};
+  if (m.transport === 'stdio') {
+    value.type = 'stdio';
+    value.command = convertVars(m.command!, 'plain');
+    value.args = (m.args ?? []).map((a) => convertVars(a, 'plain'));
+    const env = convertVarMap(m.env, 'plain');
+    if (env) value.env = env;
+  } else {
+    value.type = m.transport === 'sse' ? 'sse' : 'http';
+    value.url = convertVars(m.url!, 'plain');
+    const headers = convertVarMap(m.headers, 'plain');
+    if (headers) value.headers = headers;
+  }
+  return value;
+}
+
+/**
+ * For a tool that does not document how it expands variables: reports the servers whose
+ * configuration holds `${…}` references, written as is (`allowed`: references the tool expands).
+ */
+export function literalVarsDiagnostics(
+  servers: McpDependency[],
+  target: Target,
+  label: string,
+  allowed?: RegExp,
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const m of servers) {
+    const values = [
+      m.command,
+      m.url,
+      ...(m.args ?? []),
+      ...Object.values(m.env ?? {}),
+      ...Object.values(m.headers ?? {}),
+    ];
+    const refs = values
+      .filter((v): v is string => typeof v === 'string')
+      .flatMap((v) => [...v.matchAll(/\$\{[^}]*\}/g)].map((x) => x[0]))
+      .filter((ref) => !allowed?.test(ref));
+    if (refs.length === 0) continue;
+    out.push({
+      code: 'MCP_VARIABLES_NOT_EXPANDED',
+      message: t(
+        'MCP server "{0}" → {1}: {2} does not document the expansion of variables; {3} is written as is.',
+        [m.name, target, label, [...new Set(refs)].join(', ')],
+      ),
+    });
+  }
+  return out;
+}
+
+/** A primitive the target cannot receive: reported, not deployed. */
+export function notDeployed(
+  code: string,
+  kind: 'agent' | 'command' | 'instruction' | 'hook',
+  p: { name: string; sourcePath?: string },
+  target: Target,
+  reason: string,
+): Diagnostic {
+  const message =
+    kind === 'agent'
+      ? t('agent "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
+      : kind === 'command'
+        ? t('command "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
+        : kind === 'instruction'
+          ? t('instruction "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
+          : t('hook "{0}" → {1}: {2}; not deployed.', [p.name, target, reason]);
+  const d: Diagnostic = { code, message };
+  if (p.sourcePath) d.path = p.sourcePath;
+  return d;
 }

@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- Six new targets, with paths checked in each official documentation: CodeBuddy (`codebuddy`), Kimi Code (`kimi`), Qoder (`qoder`), Qwen Code (`qwen`), TRAE (`trae`) and ZCode (`zcode`). What a tool cannot receive is reported, never guessed (see the README).
+- `TARGET_LABELS`: product name of each target.
+- A manifest may declare these targets in `targets:` (beyond the canonical OpenAPM identifiers).
+- TOML merge: an item added to a list is written as an array of tables (`[[hooks]]`) and removed cleanly.
+
 ## [0.3.0] - 2026-12-19
 
 ### Changed
