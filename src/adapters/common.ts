@@ -140,6 +140,7 @@ const HOOK_EVENTS: Record<string, Partial<Record<Target, string | null>>> = {
  * the documented ones. Checked in the official documentation on 19 December 2026.
  */
 const CLAUDE_FORM_EVENTS: Partial<Record<Target, readonly string[] | 'all'>> = {
+  antigravity: ['SessionStart', 'PreToolUse', 'PostToolUse', 'Stop'],
   codebuddy: 'all',
   kimi: 'all',
   qoder: 'all',
@@ -148,9 +149,32 @@ const CLAUDE_FORM_EVENTS: Partial<Record<Target, readonly string[] | 'all'>> = {
   zcode: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'],
 };
 
+/** Targets with their own event names (checked in the official documentation on 19 December 2026). */
+const NATIVE_EVENTS: Partial<Record<Target, Record<string, string>>> = {
+  gemini: {
+    SessionStart: 'SessionStart',
+    SessionEnd: 'SessionEnd',
+    UserPromptSubmit: 'BeforeAgent',
+    PreToolUse: 'BeforeTool',
+    PostToolUse: 'AfterTool',
+    Stop: 'AfterAgent',
+    PreCompact: 'PreCompress',
+  },
+  mistral: {
+    SessionStart: 'session_start',
+    SessionEnd: 'session_end',
+    UserPromptSubmit: 'pre_agent',
+    PreToolUse: 'pre_tool',
+    PostToolUse: 'post_tool',
+    Stop: 'post_agent',
+  },
+};
+
 function nativeEvent(canonical: string, target: Target): string | null {
   const row = HOOK_EVENTS[canonical]!;
   if (target in row) return row[target] ?? null;
+  const native = NATIVE_EVENTS[target];
+  if (native) return native[canonical] ?? null;
   const form = CLAUDE_FORM_EVENTS[target];
   return form === 'all' || form?.includes(canonical) ? canonical : null;
 }
@@ -458,7 +482,7 @@ export function literalVarsDiagnostics(
 /** A primitive the target cannot receive: reported, not deployed. */
 export function notDeployed(
   code: string,
-  kind: 'agent' | 'command' | 'instruction' | 'hook',
+  kind: 'agent' | 'command' | 'instruction' | 'hook' | 'mcp',
   p: { name: string; sourcePath?: string },
   target: Target,
   reason: string,
@@ -470,8 +494,58 @@ export function notDeployed(
         ? t('command "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
         : kind === 'instruction'
           ? t('instruction "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
-          : t('hook "{0}" → {1}: {2}; not deployed.', [p.name, target, reason]);
+          : kind === 'hook'
+            ? t('hook "{0}" → {1}: {2}; not deployed.', [p.name, target, reason])
+            : t('MCP server "{0}" → {1}: {2}; not deployed.', [p.name, target, reason]);
   const d: Diagnostic = { code, message };
   if (p.sourcePath) d.path = p.sourcePath;
   return d;
+}
+
+/** A command as a skill (Codex, Antigravity, Mistral Vibe): the same bytes for every target, so that the copy is shared. */
+export function commandSkillBytes(p: TextPrimitive): Buffer {
+  const description =
+    typeof p.frontmatter?.description === 'string' ? p.frontmatter.description : `Commande ${p.name}`;
+  return text(withFrontmatter({ name: p.name, description }, p.body));
+}
+
+/**
+ * Commands converted to skills, for a target that has no commands of its own. A name that is not
+ * valid for a skill, or already taken by a skill of the package, is reported and skipped.
+ */
+export function commandsAsSkills(
+  content: PackageContent,
+  target: Target,
+  dir: string,
+): { files: FileOp[]; diagnostics: Diagnostic[] } {
+  const files: FileOp[] = [];
+  const diagnostics: Diagnostic[] = [];
+  for (const p of content.prompts) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(p.name)) {
+      diagnostics.push({
+        code: 'COMMAND_NAME_UNSUPPORTED',
+        message: t('command "{0}" → {1}: name is not valid for a skill, skipped', [p.name, target]),
+        path: p.sourcePath,
+      });
+      continue;
+    }
+    if (content.skills.some((s) => s.name === p.name)) {
+      diagnostics.push({
+        code: 'COMMAND_SHADOWED',
+        message: t('command "{0}" → {1}: a skill with the same name already exists, command skipped', [
+          p.name,
+          target,
+        ]),
+        path: p.sourcePath,
+      });
+      continue;
+    }
+    files.push({
+      path: `${dir}/${p.name}/SKILL.md`,
+      bytes: commandSkillBytes(p),
+      primitive: 'command',
+      target,
+    });
+  }
+  return { files, diagnostics };
 }

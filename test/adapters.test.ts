@@ -670,6 +670,179 @@ describe('adaptateur ZCode', () => {
   });
 });
 
+describe('adaptateur Gemini CLI', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('gemini');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.gemini/agents/reviewer.md',
+      '.gemini/commands/summarize.toml',
+      '.gemini/settings.json',
+    ]);
+    expect(parseToml(snapshot['.gemini/commands/summarize.toml']!)).toEqual({
+      description: 'Résume un fichier.',
+      prompt: 'Résume le fichier donné.\n',
+    });
+    expect(JSON.parse(snapshot['.gemini/settings.json']!)).toEqual({
+      hooks: {
+        BeforeTool: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5000 }] }],
+        AfterAgent: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+      },
+      mcpServers: {
+        'demo-server': {
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      },
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('turns $ARGUMENTS into {{args}}', async () => {
+    const content = await demoContent();
+    content.prompts[0]!.body = 'Résume $ARGUMENTS.\n';
+    const res = ADAPTERS.gemini(content, { scope: 'user', packageSlug: 'demo-pack' });
+    const file = res.files.find((f) => f.path === '.gemini/commands/summarize.toml')!;
+    expect(parseToml(file.bytes.toString('utf8'))).toMatchObject({ prompt: 'Résume {{args}}.\n' });
+  });
+});
+
+describe('adaptateur Antigravity', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('antigravity');
+    expect(deployed).toEqual([
+      '.agents/agents/reviewer.md',
+      '.agents/hooks.json',
+      '.agents/mcp_config.json',
+      '.agents/rules/style.md',
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.agents/skills/summarize/SKILL.md',
+    ]);
+    expect(splitFrontmatter(snapshot['.agents/agents/reviewer.md']!, 'a').frontmatter).toEqual({
+      name: 'reviewer',
+      description: 'Relit le code.',
+    });
+    expect(splitFrontmatter(snapshot['.agents/rules/style.md']!, 'r').frontmatter).toEqual({
+      trigger: 'glob',
+      globs: '**/*.ts',
+      description: 'Style de code.',
+    });
+    expect(JSON.parse(snapshot['.agents/hooks.json']!)).toEqual({
+      'demo-pack-notify': {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5 }] }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+      },
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'MCP_VARIABLES_NOT_EXPANDED',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('uses ~/.gemini/config and ~/.agents/skills in user scope, remote servers under serverUrl', async () => {
+    const content = await demoContent();
+    content.mcp = [{ name: 'remote', registry: false, transport: 'http', url: 'https://example.com/mcp' }];
+    const res = ADAPTERS.antigravity(content, { scope: 'user', packageSlug: 'demo-pack' });
+    expect(res.files.map((f) => f.path)).toContain('.gemini/config/agents/reviewer.md');
+    expect(res.files.map((f) => f.path)).toContain('.agents/skills/hello-skill/SKILL.md');
+    const mcp = res.merges.find((m) => m.kind === 'mcp')!;
+    expect(mcp.path).toBe('.gemini/config/mcp_config.json');
+    expect(mcp.entries[0]!.value).toEqual({ serverUrl: 'https://example.com/mcp' });
+  });
+});
+
+describe('adaptateur Mistral Vibe', () => {
+  it('deploys then removes without leaving a trace, and keeps the user configuration', async () => {
+    const seed = { '.vibe/config.toml': 'active_model = "devstral"\n' };
+    const { deployed, snapshot, after, res, root } = await deployAndRemove('mistral', 'project', seed);
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.agents/skills/summarize/SKILL.md',
+      '.vibe/agents/reviewer.toml',
+      '.vibe/config.toml',
+      '.vibe/hooks.toml',
+    ]);
+    expect(parseToml(snapshot['.vibe/agents/reviewer.toml']!)).toEqual({
+      agent_type: 'subagent',
+      display_name: 'reviewer',
+      description: 'Relit le code.',
+      instructions: 'Tu relis le code avec soin.\n',
+    });
+    expect(parseToml(snapshot['.vibe/config.toml']!)).toEqual({
+      active_model: 'devstral',
+      mcp_servers: [
+        {
+          name: 'demo-server',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      ],
+    });
+    expect(parseToml(snapshot['.vibe/hooks.toml']!)).toEqual({
+      hooks: [
+        { name: 'demo-pack-notify', type: 'pre_tool', match: 'Bash', command: 'echo avant', timeout: 5 },
+        { name: 'demo-pack-notify', type: 'post_agent', command: 'echo fin' },
+      ],
+    });
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+      'MCP_VARIABLES_NOT_EXPANDED',
+    ]);
+    expect(after).toEqual(['.vibe/config.toml']);
+    expect(await readFile(path.join(root, '.vibe/config.toml'), 'utf8')).toBe(seed['.vibe/config.toml']);
+  });
+
+  it('writes a remote server with its headers as static authentication', async () => {
+    const content = await demoContent();
+    content.mcp = [
+      {
+        name: 'remote',
+        registry: false,
+        transport: 'http',
+        url: 'https://example.com/mcp',
+        headers: { 'X-Client': 'vibe' },
+      },
+    ];
+    const res = ADAPTERS.mistral(content, { scope: 'user', packageSlug: 'demo-pack' });
+    expect(res.merges.find((m) => m.kind === 'mcp')!.entries[0]!.value).toEqual({
+      name: 'remote',
+      transport: 'streamable-http',
+      url: 'https://example.com/mcp',
+      auth: { type: 'static', headers: { 'X-Client': 'vibe' } },
+    });
+  });
+});
+
+describe('adaptateur DeepSeek Harness', () => {
+  it('deploys only the skills and reports the rest', async () => {
+    const { deployed, after, res } = await deployAndRemove('deepseek');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+    ]);
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_TARGET_UNSUPPORTED',
+      'COMMAND_TARGET_UNSUPPORTED',
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+      'HOOK_TARGET_UNSUPPORTED',
+      'MCP_TARGET_UNSUPPORTED',
+    ]);
+    expect(after).toEqual([]);
+  });
+});
+
 describe('multi-target deployment', () => {
   it('shares a single copy of the skills between Codex, Copilot and Cursor', async () => {
     const root = await tmpDir();
@@ -705,6 +878,21 @@ describe('multi-target deployment', () => {
     await expect(prepareDeploy(root, [bad('/etc/evil')], [])).rejects.toThrowError(/refused/);
     await symlink(outside, path.join(root, '.claude'));
     await expect(prepareDeploy(root, [bad('.claude/agents/x.md')], [])).rejects.toThrowError(/symbolic link/);
+  });
+
+  it('shares a command turned into a skill between Codex, Antigravity and Mistral Vibe', async () => {
+    const root = await tmpDir();
+    const content = await demoContent();
+    const ops: PackageOps = { identity: 'id', name: 'demo-pack', files: [], merges: [] };
+    for (const t of ['codex', 'antigravity', 'mistral'] as Target[]) {
+      const r = ADAPTERS[t](content, { scope: 'project', packageSlug: 'demo-pack' });
+      ops.files.push(...r.files);
+      ops.merges.push(...r.merges);
+    }
+    const prepared = await prepareDeploy(root, [ops], []);
+    expect(prepared.plan.conflicts).toEqual([]);
+    const shared = prepared.plan.files.find((f) => f.path === '.agents/skills/summarize/SKILL.md')!;
+    expect(shared.targets.sort()).toEqual(['antigravity', 'codex', 'mistral']);
   });
 
   it('shares the .mcp.json entry between Claude Code, Qoder and CodeBuddy', async () => {

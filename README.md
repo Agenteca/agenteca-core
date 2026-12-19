@@ -1,6 +1,6 @@
 # @agenteca/core
 
-TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Kimi Code, Qoder, Qwen Code, TRAE and ZCode.
+TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Antigravity, CodeBuddy, DeepSeek Harness, Gemini CLI, Kimi Code, Mistral Vibe, Qoder, Qwen Code, TRAE and ZCode.
 
 It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
@@ -45,7 +45,7 @@ await applyInstall(prepared);
 
 ## Where files go
 
-Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copilot, `~/.claude.json` for Claude Code's MCP servers, `~/.config/opencode/` for OpenCode, `~/.qoder/settings.json` for Qoder's MCP servers, `~/.codebuddy/.mcp.json` for CodeBuddy's, `~/.zcode/cli/config.json` and `~/.zcode/skills/` for ZCode, `~/.trae/user_rules/` for TRAE's rules).
+Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copilot, `~/.claude.json` for Claude Code's MCP servers, `~/.config/opencode/` for OpenCode, `~/.qoder/settings.json` for Qoder's MCP servers, `~/.codebuddy/.mcp.json` for CodeBuddy's, `~/.zcode/cli/config.json` and `~/.zcode/skills/` for ZCode, `~/.trae/user_rules/` for TRAE's rules, `~/.gemini/config/` for Antigravity, with its skills in `~/.agents/skills/`).
 
 | Tool | Agents | Skills | Commands | Instructions | Hooks | MCP |
 |---|---|---|---|---|---|---|
@@ -54,14 +54,18 @@ Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copi
 | Copilot | `.github/agents/*.agent.md` | `.agents/skills/` | `.github/prompts/*.prompt.md` | `.github/instructions/` | `.github/hooks/*.json` | `.vscode/mcp.json` + `.github/mcp.json` |
 | Cursor | `.cursor/agents/*.md` | `.agents/skills/` | `.cursor/commands/*.md` | `.cursor/rules/*.mdc` | `.cursor/hooks.json` | `.cursor/mcp.json` |
 | OpenCode | `.opencode/agents/*.md` | `.agents/skills/` | `.opencode/commands/*.md` | `.opencode/instructions/*.md`, listed in `opencode.json` | not deployed | `opencode.json` (`mcp.servers`) |
+| Antigravity | `.agents/agents/*.md` | `.agents/skills/` | converted to skills | `.agents/rules/*.md` | `.agents/hooks.json` | `.agents/mcp_config.json` |
 | CodeBuddy | `.codebuddy/agents/*.md` | `.codebuddy/skills/` | `.codebuddy/commands/*.md` | `.codebuddy/rules/*.md` | `.codebuddy/settings.json` | `.mcp.json` |
+| DeepSeek Harness | not deployed | `.agents/skills/` | not deployed | not deployed | not deployed | not deployed |
+| Gemini CLI | `.gemini/agents/*.md` | `.agents/skills/` | `.gemini/commands/*.toml` | not deployed | `.gemini/settings.json` | `.gemini/settings.json` |
 | Kimi Code | `.kimi-code/agents/*.md` | `.agents/skills/` | not deployed | not deployed | `~/.kimi-code/config.toml` (user scope only) | `.kimi-code/mcp.json` |
+| Mistral Vibe | `.vibe/agents/*.toml` | `.agents/skills/` | converted to skills | not deployed | `.vibe/hooks.toml` | `.vibe/config.toml` (`[[mcp_servers]]`) |
 | Qoder | `.qoder/agents/*.md` | `.qoder/skills/` | `.qoder/commands/*.md` | `.qoder/rules/*.md` | `.qoder/settings.json` | `.mcp.json` |
 | Qwen Code | `.qwen/agents/*.md` | `.agents/skills/` | `.qwen/commands/*.md` | not deployed | `.qwen/settings.json` | `.qwen/settings.json` |
 | TRAE | not deployed | `.trae/skills/` | `.trae/commands/*.md` | `.trae/rules/*.md` | `.trae/hooks.json` | `.trae/mcp.json` (project scope only) |
 | ZCode | `.zcode/agents/*.md` | `.agents/skills/` | `.zcode/commands/*.md` | not deployed | `.zcode/config.json` (`hooks.events`) | `.zcode/config.json` (`mcp.servers`) |
 
-Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026; CodeBuddy, Kimi Code, Qoder, Qwen Code, TRAE and ZCode: 19 December 2026). Claude Code, Qoder and CodeBuddy share the same entry of `.mcp.json`. For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
+Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026; the ten other tools: 19 December 2026). Claude Code, Qoder and CodeBuddy share the same entry of `.mcp.json`. For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
 
 ## Security
 
@@ -100,7 +104,11 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 - **Kimi Code.** No folder for custom commands and no per-file instructions: both are reported, not deployed. Hooks are only read from the user configuration: they are deployed with `-g` only. Variable expansion in `mcp.json` is not documented: `${…}` references are written as is, with a warning.
 - **Qwen Code and ZCode.** No per-file instructions (only `QWEN.md` or `AGENTS.md`): reported, not deployed. ZCode hook timeouts are converted from seconds to milliseconds (`timeoutMs`).
 - **TRAE.** Agents are created only in its interface, and user MCP servers live in its own settings: both are reported, not deployed. Project MCP servers need the "Enable Project MCP" setting. TRAE only expands `${workspaceFolder}`.
-- **Model aliases.** A model alias such as `sonnet` means nothing outside Claude Code: it is dropped for CodeBuddy, Kimi Code, Qoder, Qwen Code and ZCode, with a warning.
+- **Gemini CLI.** No per-file instructions (only `GEMINI.md`). Commands are written in TOML, `$ARGUMENTS` becomes `{{args}}`. Hook events take Gemini's names (`BeforeTool`, `AfterTool`, `BeforeAgent`, `AfterAgent`, `PreCompress`) and timeouts are converted to milliseconds.
+- **Antigravity.** Commands become skills (Antigravity replaced its workflows with skills). Tool lists of agents are dropped, with a warning: a tool name Antigravity does not know can stall a subagent. SSE MCP servers are skipped.
+- **Mistral Vibe.** Commands become skills (Vibe calls a skill with `/name`); no per-file instructions (only `AGENTS.md`). An agent becomes a TOML subagent whose `instructions` hold the body of the agent. MCP headers become a static authentication (`auth.type = "static"`); SSE servers are skipped.
+- **DeepSeek Harness.** A developer preview that only documents its skill folders: agents, commands, instructions, hooks and MCP servers are reported, not deployed. DeepSeek models also run in Claude Code, OpenCode, Qoder and CodeBuddy.
+- **Model aliases.** A model alias such as `sonnet` means nothing outside Claude Code: it is dropped for every other tool, with a warning.
 - **Registry dependencies** (`id:`), `git: parent`, project-specific primitives (`local_deployed_files`): not supported.
 - **Full git mirrors.** Each repository is cloned entirely into the cache (`~/.cache/ahub`).
 
@@ -112,6 +120,8 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 - Reading `.claude-plugin/marketplace.json` from the Codex CLI is not confirmed.
 - Qwen Code's hook timeout unit (seconds, as in Claude Code) is not stated verbatim in its documentation.
 - ZCode documents `.agents/skills/` without a scope: ahub uses it in project scope only, and `~/.zcode/skills/` in user scope.
+- Mistral Vibe: how the `instructions` field of an agent combines with its system prompt, and whether `match` of a hook is a regular expression, are not detailed.
+- DeepSeek Harness does not state its user folders: ahub writes skills to `~/.agents/skills/` in user scope.
 - The JSON form of a remote MCP server in ZCode's `config.json` is not documented: ahub writes the form of its plugin `.mcp.json` (`type`, `url`, `headers`).
 
 ## Environment variables

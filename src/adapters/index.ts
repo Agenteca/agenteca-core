@@ -1,12 +1,16 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Target } from '../manifest.js';
+import { antigravityAdapter } from './antigravity.js';
 import { claudeAdapter } from './claude.js';
 import { codebuddyAdapter } from './codebuddy.js';
 import { codexAdapter } from './codex.js';
 import { copilotAdapter } from './copilot.js';
 import { cursorAdapter } from './cursor.js';
+import { deepseekAdapter } from './deepseek.js';
+import { geminiAdapter } from './gemini.js';
 import { kimiAdapter } from './kimi.js';
+import { mistralAdapter } from './mistral.js';
 import { opencodeAdapter } from './opencode.js';
 import { qoderAdapter } from './qoder.js';
 import { qwenAdapter } from './qwen.js';
@@ -22,8 +26,12 @@ export const ADAPTERS: Record<Target, Adapter> = {
   copilot: copilotAdapter,
   cursor: cursorAdapter,
   opencode: opencodeAdapter,
+  antigravity: antigravityAdapter,
   codebuddy: codebuddyAdapter,
+  deepseek: deepseekAdapter,
+  gemini: geminiAdapter,
   kimi: kimiAdapter,
+  mistral: mistralAdapter,
   qoder: qoderAdapter,
   qwen: qwenAdapter,
   trae: traeAdapter,
@@ -43,8 +51,12 @@ const PROJECT_SIGNALS: Record<Target, string[]> = {
   ],
   cursor: ['.cursor', '.cursorrules'],
   opencode: ['.opencode', 'opencode.json', 'opencode.jsonc'],
+  antigravity: ['.agents/rules', '.agents/mcp_config.json', '.agents/hooks.json', '.agent'],
   codebuddy: ['.codebuddy', 'CODEBUDDY.md'],
+  deepseek: ['.dsh'],
+  gemini: ['.gemini', 'GEMINI.md'],
   kimi: ['.kimi-code'],
+  mistral: ['.vibe'],
   qoder: ['.qoder'],
   qwen: ['.qwen', 'QWEN.md'],
   trae: ['.trae'],
@@ -57,8 +69,12 @@ const USER_SIGNALS: Record<Target, string[]> = {
   copilot: ['.copilot'],
   cursor: ['.cursor'],
   opencode: ['.config/opencode'],
+  antigravity: ['.gemini/antigravity-cli', '.gemini/config'],
   codebuddy: ['.codebuddy'],
+  deepseek: ['.dsh'],
+  gemini: ['.gemini/settings.json'],
   kimi: ['.kimi-code'],
+  mistral: ['.vibe'],
   qoder: ['.qoder'],
   qwen: ['.qwen'],
   trae: ['.trae'],

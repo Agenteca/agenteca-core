@@ -1,7 +1,7 @@
 import { stringify as tomlStringify } from 'smol-toml';
-import { withFrontmatter } from '../yaml.js';
 import {
   capabilityDiagnostic,
+  commandSkillBytes,
   deployableMcp,
   emptyResult,
   selectedSkills,
@@ -63,11 +63,9 @@ export const codexAdapter: Adapter = (content, ctx) => {
       });
       continue;
     }
-    const description =
-      typeof p.frontmatter?.description === 'string' ? p.frontmatter.description : `Commande ${p.name}`;
     r.files.push({
       path: `.agents/skills/${p.name}/SKILL.md`,
-      bytes: text(withFrontmatter({ name: p.name, description }, p.body)),
+      bytes: commandSkillBytes(p),
       primitive: 'command',
       target: 'codex',
     });
