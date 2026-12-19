@@ -4,7 +4,7 @@ TypeScript library of Agenteca: it reads AI agent packages from git repositories
 
 It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
-> Status: 0.3.0. OpenAPM itself is a working draft (0.x): the format may change.
+> Status: 0.4.0. OpenAPM itself is a working draft (0.x): the format may change.
 
 ## What it does
 

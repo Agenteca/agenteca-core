@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Added
 
 - Ten new targets, with paths checked in each official documentation: Antigravity (`antigravity`), CodeBuddy (`codebuddy`), DeepSeek Harness (`deepseek`, skills only), Gemini CLI (`gemini`), Kimi Code (`kimi`), Mistral Vibe (`mistral`), Qoder (`qoder`), Qwen Code (`qwen`), TRAE (`trae`) and ZCode (`zcode`). What a tool cannot receive is reported, never guessed (see the README).
