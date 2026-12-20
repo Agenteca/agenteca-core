@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
 ### Changed
 
 - Scan: `curl … | sh` (AHUB-P001) in Markdown documentation is now a warning, not a blocking finding. It is often the official installer of a tool, which the model reads and the assistant asks before running. It still blocks in scripts, hooks and configuration, and encoded execution (AHUB-P002) still blocks everywhere.
