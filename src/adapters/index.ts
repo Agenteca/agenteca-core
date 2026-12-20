@@ -16,6 +16,7 @@ import { qoderAdapter } from './qoder.js';
 import { qwenAdapter } from './qwen.js';
 import { traeAdapter } from './trae.js';
 import { zcodeAdapter } from './zcode.js';
+import { junieAdapter } from './junie.js';
 import type { Adapter, Scope } from './types.js';
 
 export * from './types.js';
@@ -36,6 +37,7 @@ export const ADAPTERS: Record<Target, Adapter> = {
   qwen: qwenAdapter,
   trae: traeAdapter,
   zcode: zcodeAdapter,
+  junie: junieAdapter,
 };
 
 /** Detection signals of the targets (OpenAPM target matrix, spec §8.4). */
@@ -55,6 +57,7 @@ const PROJECT_SIGNALS: Record<Target, string[]> = {
   codebuddy: ['.codebuddy', 'CODEBUDDY.md'],
   deepseek: ['.dsh'],
   gemini: ['.gemini', 'GEMINI.md'],
+  junie: ['.junie'],
   kimi: ['.kimi-code'],
   mistral: ['.vibe'],
   qoder: ['.qoder'],
@@ -73,6 +76,7 @@ const USER_SIGNALS: Record<Target, string[]> = {
   codebuddy: ['.codebuddy'],
   deepseek: ['.dsh'],
   gemini: ['.gemini/settings.json'],
+  junie: ['.junie'],
   kimi: ['.kimi-code'],
   mistral: ['.vibe'],
   qoder: ['.qoder'],

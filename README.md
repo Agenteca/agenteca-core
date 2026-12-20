@@ -1,6 +1,6 @@
 # @agenteca/core
 
-TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Antigravity, CodeBuddy, DeepSeek Harness, Gemini CLI, Kimi Code, Mistral Vibe, Qoder, Qwen Code, TRAE and ZCode.
+TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Antigravity, CodeBuddy, DeepSeek Harness, Gemini CLI, Junie (JetBrains), Kimi Code, Mistral Vibe, Qoder, Qwen Code, TRAE and ZCode.
 
 It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
@@ -58,6 +58,7 @@ Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copi
 | CodeBuddy | `.codebuddy/agents/*.md` | `.codebuddy/skills/` | `.codebuddy/commands/*.md` | `.codebuddy/rules/*.md` | `.codebuddy/settings.json` | `.mcp.json` |
 | DeepSeek Harness | not deployed | `.agents/skills/` | not deployed | not deployed | not deployed | not deployed |
 | Gemini CLI | `.gemini/agents/*.md` | `.agents/skills/` | `.gemini/commands/*.toml` | not deployed | `.gemini/settings.json` | `.gemini/settings.json` |
+| Junie (JetBrains) | `.junie/agents/*.md` | `.agents/skills/` | `.junie/commands/*.md` | `.junie/rules/*.md` (unscoped only) | `~/.junie/config.json` (user scope only) | `.junie/mcp/mcp.json` |
 | Kimi Code | `.kimi-code/agents/*.md` | `.agents/skills/` | not deployed | not deployed | `~/.kimi-code/config.toml` (user scope only) | `.kimi-code/mcp.json` |
 | Mistral Vibe | `.vibe/agents/*.toml` | `.agents/skills/` | converted to skills | not deployed | `.vibe/hooks.toml` | `.vibe/config.toml` (`[[mcp_servers]]`) |
 | Qoder | `.qoder/agents/*.md` | `.qoder/skills/` | `.qoder/commands/*.md` | `.qoder/rules/*.md` | `.qoder/settings.json` | `.mcp.json` |
@@ -65,7 +66,7 @@ Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copi
 | TRAE | not deployed | `.trae/skills/` | `.trae/commands/*.md` | `.trae/rules/*.md` | `.trae/hooks.json` | `.trae/mcp.json` (project scope only) |
 | ZCode | `.zcode/agents/*.md` | `.agents/skills/` | `.zcode/commands/*.md` | not deployed | `.zcode/config.json` (`hooks.events`) | `.zcode/config.json` (`mcp.servers`) |
 
-Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026; the ten other tools: 19 December 2026). Claude Code, Qoder and CodeBuddy share the same entry of `.mcp.json`. For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
+Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026; the ten other tools: 19 December 2026; Junie: 20 December 2026). Claude Code, Qoder and CodeBuddy share the same entry of `.mcp.json`. For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
 
 ## Security
 
@@ -107,6 +108,7 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 - **Gemini CLI.** No per-file instructions (only `GEMINI.md`). Commands are written in TOML, `$ARGUMENTS` becomes `{{args}}`. Hook events take Gemini's names (`BeforeTool`, `AfterTool`, `BeforeAgent`, `AfterAgent`, `PreCompress`) and timeouts are converted to milliseconds.
 - **Antigravity.** Commands become skills (Antigravity replaced its workflows with skills). Tool lists of agents are dropped, with a warning: a tool name Antigravity does not know can stall a subagent. SSE MCP servers are skipped.
 - **Mistral Vibe.** Commands become skills (Vibe calls a skill with `/name`); no per-file instructions (only `AGENTS.md`). An agent becomes a TOML subagent whose `instructions` hold the body of the agent. MCP headers become a static authentication (`auth.type = "static"`); SSE servers are skipped.
+- **Junie (JetBrains).** Rules apply to every prompt: an instruction with `applyTo` is reported, not deployed, and unscoped ones go to `.junie/rules/`, which Junie reads with the root `AGENTS.md` (not when the project has `.junie/AGENTS.md`). In a command, `$ARGUMENTS` becomes `$prompt` with `allowPromptArgument`. Hooks are read only from the user configuration (deployed with `-g`). SSE MCP servers are skipped, and `${…}` references in `mcp.json` are written as is, with a warning. JetBrains AI Assistant itself keeps its MCP servers in the IDE settings: it is not a target.
 - **DeepSeek Harness.** A developer preview that only documents its skill folders: agents, commands, instructions, hooks and MCP servers are reported, not deployed. DeepSeek models also run in Claude Code, OpenCode, Qoder and CodeBuddy.
 - **Model aliases.** A model alias such as `sonnet` means nothing outside Claude Code: it is dropped for every other tool, with a warning.
 - **Registry dependencies** (`id:`), `git: parent`, project-specific primitives (`local_deployed_files`): not supported.

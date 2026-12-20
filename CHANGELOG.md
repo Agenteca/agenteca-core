@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- New target `junie`: Junie, the coding agent of JetBrains (IDE plugin and CLI). Skills in `.agents/skills/` (`~/.junie/skills/` in user scope), agents `.junie/agents/`, commands `.junie/commands/` (`$ARGUMENTS` becomes `$prompt`), unscoped rules `.junie/rules/`, MCP servers `.junie/mcp/mcp.json`, hooks in `~/.junie/config.json` (user scope only). Paths checked in the official documentation on 20 December 2026.
+
 ## [0.4.2] - 2026-12-20
 
 ### Added

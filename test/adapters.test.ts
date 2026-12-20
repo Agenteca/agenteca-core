@@ -670,6 +670,89 @@ describe('adaptateur ZCode', () => {
   });
 });
 
+describe('adaptateur Junie', () => {
+  it('deploys then removes without leaving a trace', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('junie');
+    expect(deployed).toEqual([
+      '.agents/skills/hello-skill/SKILL.md',
+      '.agents/skills/hello-skill/references/notes.md',
+      '.junie/agents/reviewer.md',
+      '.junie/commands/summarize.md',
+      '.junie/mcp/mcp.json',
+    ]);
+    expect(JSON.parse(snapshot['.junie/mcp/mcp.json']!)).toEqual({
+      mcpServers: {
+        'demo-server': {
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      },
+    });
+    expect(splitFrontmatter(snapshot['.junie/commands/summarize.md']!, 'c').frontmatter).toEqual({
+      description: 'Résume un fichier.',
+    });
+    // The instruction of the fixture is limited to *.ts files: Junie applies its rules everywhere.
+    expect(res.diagnostics.map((d) => d.code)).toEqual([
+      'AGENT_CAPABILITY_NOT_PRESERVED',
+      'INSTRUCTION_SCOPE_UNSUPPORTED',
+      'HOOK_PROJECT_SCOPE_UNSUPPORTED',
+      'MCP_VARIABLES_NOT_EXPANDED',
+    ]);
+    expect(after).toEqual([]);
+  });
+
+  it('puts hooks in ~/.junie/config.json and skills in ~/.junie/skills in user scope', async () => {
+    const { deployed, snapshot, after } = await deployAndRemove('junie', 'user');
+    expect(deployed).toContain('.junie/skills/hello-skill/SKILL.md');
+    expect(deployed).toContain('.junie/mcp/mcp.json');
+    expect(JSON.parse(snapshot['.junie/config.json']!)).toEqual({
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5 }] }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+      },
+    });
+    expect(after).toEqual([]);
+  });
+
+  it('turns $ARGUMENTS into the free-text argument of Junie and writes unscoped rules', () => {
+    const prim = (
+      kind: 'prompt' | 'instruction',
+      name: string,
+      body: string,
+      frontmatter: Record<string, unknown>,
+    ) => ({
+      kind,
+      name,
+      sourcePath: `${name}.md`,
+      frontmatter,
+      body,
+      raw: Buffer.from(body),
+    });
+    const res = ADAPTERS.junie(
+      {
+        layout: 'apm_package',
+        name: 'demo',
+        skills: [],
+        agents: [],
+        prompts: [prim('prompt', 'fix', 'Fix $ARGUMENTS now.\n', { description: 'Fix it.' })],
+        instructions: [prim('instruction', 'naming', 'Use clear names.\n', {})],
+        hooks: [],
+        mcp: [],
+        sourceFiles: [],
+        diagnostics: [],
+      },
+      { scope: 'project', packageSlug: 'demo' },
+    );
+    const cmd = new TextDecoder().decode(res.files.find((f) => f.path === '.junie/commands/fix.md')!.bytes);
+    expect(splitFrontmatter(cmd, 'c')).toMatchObject({
+      frontmatter: { description: 'Fix it.', allowPromptArgument: true },
+    });
+    expect(cmd).toContain('Fix $prompt now.');
+    expect(res.files.map((f) => f.path)).toContain('.junie/rules/naming.md');
+  });
+});
+
 describe('adaptateur Gemini CLI', () => {
   it('deploys then removes without leaving a trace', async () => {
     const { deployed, snapshot, after, res } = await deployAndRemove('gemini');

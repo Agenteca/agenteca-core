@@ -142,6 +142,7 @@ const HOOK_EVENTS: Record<string, Partial<Record<Target, string | null>>> = {
 const CLAUDE_FORM_EVENTS: Partial<Record<Target, readonly string[] | 'all'>> = {
   antigravity: ['SessionStart', 'PreToolUse', 'PostToolUse', 'Stop'],
   codebuddy: 'all',
+  junie: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SessionEnd'],
   kimi: 'all',
   qoder: 'all',
   qwen: 'all',
