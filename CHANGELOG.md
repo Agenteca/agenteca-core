@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-20
+
 ### Added
 
 - An Agenteca server is asked for the descriptions in the language of ahub (`AHUB_LANG`, `--lang`): a catalog entry gets the translated `description` and its `descriptionLanguage` when the catalog has one.
