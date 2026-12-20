@@ -4,7 +4,7 @@
   "description": "Agenteca library: OpenAPM manifest and lockfile, version resolution, per-tool adapters, security scan, marketplaces.",
   "license": "Apache-2.0",
   "author": "Agenteca <agenteca@proton.me>",
-  "homepage": "https://github.com/Agenteca/agenteca-core#readme",
+  "homepage": "https://agenteca.org",
   "bugs": {
     "url": "https://github.com/Agenteca/agenteca-core/issues"
   },
