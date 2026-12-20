@@ -32,6 +32,7 @@
   "Content that is encoded and then executed (base64 -d | sh, eval(atob(…))).": "ऐसी सामग्री जो एन्कोड करके फिर चलाई जाती है (base64 -d | sh, eval(atob(…)))।",
   "Data sent to the outside (outgoing request carrying a file or an environment variable, URL to an IP address).": "बाहर भेजा गया डेटा (फ़ाइल या एनवायरनमेंट वेरिएबल की सामग्री वाला बाहरी अनुरोध, IP पते वाला URL)।",
   "Decode and read the content before installing anything.": "कुछ भी इंस्टॉल करने से पहले सामग्री को डिकोड करके पढ़ें।",
+  "Documentation that shows a download executed directly (curl … | sh): the assistant may offer to run it. Check the address. Excerpt: \"{0}\"": "दस्तावेज़ में सीधे चलाया जाने वाला डाउनलोड दिखाया गया है (curl … | sh): सहायक इसे चलाने का सुझाव दे सकता है। पता जाँचें। अंश: \"{0}\"",
   "Download executed directly by an interpreter (curl … | sh).": "डाउनलोड जिसे इंटरप्रेटर सीधे चलाता है (curl … | sh)।",
   "HTML comment (invisible in rendered Markdown) containing instructions.": "निर्देशों वाली HTML टिप्पणी (रेंडर किए गए Markdown में अदृश्य)।",
   "HTML comment containing instructions: \"{0}\"": "निर्देशों वाली HTML टिप्पणी: \"{0}\"",

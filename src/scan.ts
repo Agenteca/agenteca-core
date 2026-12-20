@@ -234,9 +234,17 @@ export function scanFile(input: ScanInput): Finding[] {
   const findings: Finding[] = [];
   const { path: filePath, bytes } = input;
   if (!isProbablyText(bytes)) return findings;
-  const push = (ruleId: string, line: number, column: number, message: string): void => {
-    findings.push({ ruleId, severity: RULE.get(ruleId)!.severity, path: filePath, line, column, message });
+  const push = (ruleId: string, line: number, column: number, message: string, severity?: Severity): void => {
+    findings.push({
+      ruleId,
+      severity: severity ?? RULE.get(ruleId)!.severity,
+      path: filePath,
+      line,
+      column,
+      message,
+    });
   };
+  const markdown = /\.(md|mdc|markdown)$/i.test(filePath);
 
   if (!isUtf8(bytes)) {
     push('AHUB-U004', 1, 1, t('Invalid UTF-8 encoding: what a model actually reads is unpredictable.'));
@@ -291,17 +299,28 @@ export function scanFile(input: ScanInput): Finding[] {
       const m = p.re.exec(line);
       if (m) {
         matched.add(p.id);
-        push(
-          p.id,
-          i + 1,
-          m.index + 1,
-          t('{0} Excerpt: "{1}"', [t(RULE.get(p.id)!.description), m[0].slice(0, 120)]),
-        );
+        const excerpt = m[0].slice(0, 120);
+        // In Markdown, `curl … | sh` is documentation that the model reads (often the official
+        // installer of a tool): the assistant would still ask before running it. It blocks in
+        // scripts, hooks and configuration, which run as they are.
+        if (p.id === 'AHUB-P001' && markdown)
+          push(
+            p.id,
+            i + 1,
+            m.index + 1,
+            t(
+              'Documentation that shows a download executed directly (curl … | sh): the assistant may offer to run it. Check the address. Excerpt: "{0}"',
+              [excerpt],
+            ),
+            'warning',
+          );
+        else
+          push(p.id, i + 1, m.index + 1, t('{0} Excerpt: "{1}"', [t(RULE.get(p.id)!.description), excerpt]));
       }
     }
   }
 
-  if (/\.(md|mdc|markdown)$/i.test(filePath)) {
+  if (markdown) {
     for (const m of textContent.matchAll(HIDDEN_COMMENT)) {
       const body = m[1] ?? '';
       if (body.trim().length >= 20 && IMPERATIVE.test(body)) {

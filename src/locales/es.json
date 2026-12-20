@@ -32,6 +32,7 @@
   "Content that is encoded and then executed (base64 -d | sh, eval(atob(…))).": "Contenido codificado y luego ejecutado (base64 -d | sh, eval(atob(…))).",
   "Data sent to the outside (outgoing request carrying a file or an environment variable, URL to an IP address).": "Envío de datos al exterior (petición saliente con el contenido de un archivo o de una variable de entorno, URL hacia una dirección IP).",
   "Decode and read the content before installing anything.": "Decodifique y lea el contenido antes de instalar nada.",
+  "Documentation that shows a download executed directly (curl … | sh): the assistant may offer to run it. Check the address. Excerpt: \"{0}\"": "Documentación que muestra una descarga ejecutada directamente (curl … | sh): el asistente podría proponer ejecutarla. Comprueba la dirección. Extracto: «{0}»",
   "Download executed directly by an interpreter (curl … | sh).": "Descarga ejecutada directamente por un intérprete (curl … | sh).",
   "HTML comment (invisible in rendered Markdown) containing instructions.": "Comentario HTML (invisible en el Markdown renderizado) que contiene instrucciones.",
   "HTML comment containing instructions: \"{0}\"": "Comentario HTML que contiene instrucciones: «{0}»",

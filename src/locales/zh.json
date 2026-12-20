@@ -32,6 +32,7 @@
   "Content that is encoded and then executed (base64 -d | sh, eval(atob(…))).": "先编码后执行的内容（base64 -d | sh、eval(atob(…))）。",
   "Data sent to the outside (outgoing request carrying a file or an environment variable, URL to an IP address).": "向外部发送数据（携带文件或环境变量内容的外发请求、指向 IP 地址的 URL）。",
   "Decode and read the content before installing anything.": "安装前请先解码并阅读其内容。",
+  "Documentation that shows a download executed directly (curl … | sh): the assistant may offer to run it. Check the address. Excerpt: \"{0}\"": "文档中出现了直接执行的下载命令（curl … | sh）：助手可能会提议运行它。请检查该地址。摘录：“{0}”",
   "Download executed directly by an interpreter (curl … | sh).": "下载内容被解释器直接执行（curl … | sh）。",
   "HTML comment (invisible in rendered Markdown) containing instructions.": "包含指令的 HTML 注释（在渲染后的 Markdown 中不可见）。",
   "HTML comment containing instructions: \"{0}\"": "包含指令的 HTML 注释：“{0}”",
