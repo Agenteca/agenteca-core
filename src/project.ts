@@ -35,7 +35,7 @@ import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { t } from './i18n.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.4.2';
+export const AHUB_VERSION = '0.5.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
