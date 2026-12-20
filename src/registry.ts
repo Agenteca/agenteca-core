@@ -15,7 +15,7 @@ import {
   parseMarketplace,
 } from './marketplace.js';
 import { repoLocation, resolveLocalPath } from './resolver.js';
-import { t } from './i18n.js';
+import { getLocale, t } from './i18n.js';
 
 export interface RegistryContext {
   git: GitOptions;
@@ -106,10 +106,14 @@ export async function loadCatalog(
   const doFetch = ctx.fetch ?? fetch;
   const entries: CatalogEntry[] = [];
   const base = reg.url.replace(/\/+$/, '');
+  // The descriptions in the language of ahub (AHUB_LANG, set by the extensions and the app), when
+  // the catalog has translated them.
+  const locale = getLocale();
+  const lang = locale === 'en' ? '' : `&lang=${locale}`;
   for (let page = 1; page <= 50; page++) {
     let res: Response;
     try {
-      res = await doFetch(`${base}/api/v1/packages?page=${page}&pageSize=100`, {
+      res = await doFetch(`${base}/api/v1/packages?page=${page}&pageSize=100${lang}`, {
         headers: { accept: 'application/json' },
       });
     } catch (e) {
@@ -125,6 +129,11 @@ export async function loadCatalog(
       if (typeof it.name !== 'string' || typeof it.source !== 'string') continue;
       const e: CatalogEntry = { name: it.name, source: it.source };
       if (typeof it.description === 'string') e.description = it.description;
+      if (
+        typeof it.descriptionLanguage === 'string' &&
+        /^[a-z]{2}(-[A-Za-z]+)?$/.test(it.descriptionLanguage)
+      )
+        e.descriptionLanguage = it.descriptionLanguage;
       if (typeof it.latestVersion === 'string') e.version = it.latestVersion;
       if (typeof it.license === 'string') e.license = it.license;
       if (Array.isArray(it.tools)) e.tools = it.tools.map(String);

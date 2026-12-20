@@ -6,6 +6,11 @@ import { t } from './i18n.js';
 export interface CatalogEntry {
   name: string;
   description?: string;
+  /**
+   * Language of `description` when the catalog translated it into the language of ahub (Agenteca
+   * servers): `fr`, `es`… Absent for the description as published.
+   */
+  descriptionLanguage?: string;
   version?: string;
   /** Reference installable with `ahub add` (OpenAPM form). */
   source: string;

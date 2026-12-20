@@ -6,10 +6,12 @@ import {
   DEFAULT_REGISTRY_NAME,
   DEFAULT_REGISTRY_URL,
   effectiveRegistries,
+  getLocale,
   isDefaultRegistryUrl,
   loadCatalog,
   loadConfig,
   saveConfig,
+  setLocale,
 } from '../src/index.js';
 
 const dirs: string[] = [];
@@ -111,6 +113,47 @@ describe('Agenteca server registries', () => {
         apiUrl: 'https://agenteca.example/api/v1/packages/7',
       },
       { name: 'bad', source: 'acme/bad' },
+    ]);
+  });
+
+  it('asks an Agenteca server for the descriptions in the language of ahub', async () => {
+    const urls: string[] = [];
+    const fakeFetch = (async (url: string) => {
+      urls.push(url);
+      const fr = url.includes('lang=fr');
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 3,
+              name: 'demo',
+              source: 'acme/demo',
+              description: fr ? 'Relecture de code' : 'Code review',
+              ...(fr ? { descriptionLanguage: 'fr' } : { descriptionLanguage: null }),
+            },
+          ],
+        }),
+      );
+    }) as unknown as typeof fetch;
+    const reg = { name: 'agenteca', url: 'https://agenteca.example', kind: 'server' as const };
+    const reqCtx = { git: { cacheDir: os.tmpdir() }, home: os.tmpdir(), cwd: os.tmpdir(), fetch: fakeFetch };
+    const before = getLocale();
+    try {
+      setLocale('fr');
+      expect((await loadCatalog(reg, reqCtx)).catalog.entries[0]).toMatchObject({
+        description: 'Relecture de code',
+        descriptionLanguage: 'fr',
+      });
+      setLocale('en');
+      const en = (await loadCatalog(reg, reqCtx)).catalog.entries[0]!;
+      expect(en.description).toBe('Code review');
+      expect(en.descriptionLanguage).toBeUndefined();
+    } finally {
+      setLocale(before);
+    }
+    expect(urls).toEqual([
+      'https://agenteca.example/api/v1/packages?page=1&pageSize=100&lang=fr',
+      'https://agenteca.example/api/v1/packages?page=1&pageSize=100',
     ]);
   });
 });
