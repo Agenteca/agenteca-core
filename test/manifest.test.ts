@@ -114,4 +114,17 @@ describe('manifeste apm.yml (spec §4)', () => {
     const js = parseYamlSafe(mf.toString(), 'apm.yml');
     expect(validateManifest(js), JSON.stringify(validateManifest.errors)).toBe(true);
   });
+
+  it('declares the target tools before the dependencies, in place of target:', () => {
+    const mf = ManifestFile.parse(
+      '# project\nname: p\nversion: 1.0.0\ntarget: claude\ndependencies:\n  apm: []\n',
+    );
+    mf.setTargets(['claude', 'cursor']);
+    expect(mf.toString()).toBe(
+      '# project\nname: p\nversion: 1.0.0\ntargets:\n  - claude\n  - cursor\ndependencies:\n  apm: []\n',
+    );
+    mf.setTargets(['codex']);
+    expect(ManifestFile.parse(mf.toString()).manifest.targets).toEqual(['codex']);
+    expect(mf.manifest.targets).toEqual(['codex']);
+  });
 });

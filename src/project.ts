@@ -196,6 +196,60 @@ export function selectTargets(
   );
 }
 
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((x) => b.includes(x));
+const isSupported = (name: string): boolean => (SUPPORTED_TARGETS as readonly string[]).includes(name);
+
+/**
+ * Applies the tools chosen with --tool to the packages a command names (`all`: every direct
+ * dependency), and writes that choice in the manifest so that a later `install` reproduces it:
+ * the project's `targets` gain the chosen tools (or become them, for `all`), and a dependency
+ * whose tools differ from the project's gets its own `targets:` restriction (OpenAPM §4.3.2,
+ * intersection with the project's targets). The other packages keep the tools they had.
+ * Returns the project's targets.
+ */
+function chooseTargets(
+  ctx: ProjectContext,
+  manifestFile: ManifestFile,
+  chosen: Target[],
+  named: Set<string> | 'all',
+  diagnostics: Diagnostic[],
+): Target[] {
+  const manifest = manifestFile.manifest;
+  let before: Target[] = [];
+  try {
+    before = selectTargets(ctx, undefined, manifest.targets, diagnostics);
+  } catch (e) {
+    if (!(e instanceof AhubError && e.code === 'NO_TARGET')) throw e;
+  }
+  // With no tool before, nothing was deployable: every package takes the chosen tools.
+  const all = named === 'all' || before.length === 0;
+  const after: Target[] = all ? [...chosen] : [...before, ...chosen.filter((t) => !before.includes(t))];
+
+  const declared = manifest.targets;
+  if (!declared?.includes('all') || all) {
+    // Targets ahub has no adapter for are kept: other tools may read them.
+    const others = (declared ?? []).filter((d) => !isSupported(d) && d !== 'all');
+    const next = [...after, ...others];
+    if (!declared || !sameSet(declared, next)) manifestFile.setTargets(next);
+  }
+
+  for (const ref of [...manifest.apm]) {
+    const restricted = (base: Target[], r: DepRef) =>
+      r.targets && r.targets.length > 0 ? base.filter((t) => r.targets!.includes(t)) : base;
+    const wanted = all || named.has(depIdentity(ref)) ? chosen : restricted(before, ref);
+    // An empty set cannot be written (an OpenAPM restriction has at least one tool): a package
+    // restricted to tools the project did not have keeps its restriction, which it now meets.
+    if (wanted.length === 0 || sameSet(restricted(after, ref), wanted)) continue;
+    const next: DepRef = { ...ref };
+    const kept = (ref.targets ?? []).filter((x) => !isSupported(x));
+    if (sameSet(wanted, after) && kept.length === 0) delete next.targets;
+    else next.targets = [...after.filter((x) => wanted.includes(x)), ...kept];
+    manifestFile.setApmDependency(next);
+  }
+  return after;
+}
+
 function priorStates(lock: Lockfile | undefined): PriorPackageState[] {
   if (!lock) return [];
   return lock.dependencies.map((e) => {
@@ -264,7 +318,19 @@ export async function prepareInstall(
   }
 
   const manifest = manifestFile.manifest;
-  const targets = selectTargets(ctx, req.targets, manifest.targets, diagnostics);
+  // --tool concerns the packages the command names (add, update <names>), or all of them
+  // (install, update): the others keep their tools. Nothing to choose for a removal.
+  const chosen = req.targets && req.targets.length > 0 ? [...new Set(req.targets)] : undefined;
+  const named: Set<string> | 'all' | undefined = !chosen
+    ? undefined
+    : refreshAll || (!req.add?.length && !req.update?.length && !req.remove?.length)
+      ? 'all'
+      : refresh.size > 0
+        ? refresh
+        : undefined;
+  const targets = named
+    ? chooseTargets(ctx, manifestFile, chosen!, named, diagnostics)
+    : selectTargets(ctx, undefined, manifest.targets, diagnostics);
   const locked = new Map<string, LockEntry>();
   for (const e of previousLock?.dependencies ?? []) locked.set(entryIdentity(e), e);
 
@@ -288,11 +354,14 @@ export async function prepareInstall(
     const scanInputs: Array<{ path: string; bytes: Buffer }> = [];
     const mcpConfigs: Record<string, unknown> = {};
 
+    const targetsById = new Map<string, Target[]>();
     for (const pkg of resolved) {
-      let pkgTargets = targets;
+      // A transitive package goes to the tools of the package that brought it in.
+      let pkgTargets = (pkg.depth > 1 && pkg.resolvedBy && targetsById.get(pkg.resolvedBy)) || targets;
       if (pkg.ref.targets && pkg.ref.targets.length > 0) {
-        pkgTargets = targets.filter((t) => pkg.ref.targets!.includes(t));
+        pkgTargets = pkgTargets.filter((t) => pkg.ref.targets!.includes(t));
       }
+      targetsById.set(pkg.identity, pkgTargets);
       if (pkg.ref.skills && pkg.ref.skills.length > 0) {
         const available = pkg.content.skills.map((s) => s.name);
         if (!pkg.ref.skills.some((s) => available.includes(s))) {

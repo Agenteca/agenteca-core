@@ -412,6 +412,93 @@ describe('cycle de vie complet', () => {
     ).rejects.toThrowError(/none of the requested skills/);
   });
 
+  it('applies --tool to the packages the command names, and keeps the tools of the others', async () => {
+    const skill = (n: string) => ({ 'SKILL.md': `---\nname: ${n}\ndescription: ${n}.\n---\n` });
+    const a = await gitRepo(skill('a'));
+    const b = await gitRepo(skill('b'));
+    const c = await gitRepo(skill('c'));
+    const ctx = await testContext({
+      'github.com/acme/a': a.dir,
+      'github.com/acme/b': b.dir,
+      'github.com/acme/c': c.dir,
+    });
+    const manifest = async () => {
+      const js = parseYamlSafe(await readFile(ctx.manifestPath, 'utf8'), 'apm.yml') as Record<string, any>;
+      expect(validateManifest(js), JSON.stringify(validateManifest.errors)).toBe(true);
+      return { targets: js.targets, apm: js.dependencies.apm };
+    };
+    const installedTargets = async () =>
+      Object.fromEntries(listInstalled(await loadLock(ctx)).map((p) => [p.name, p.targets]));
+    const actions = (p: Awaited<ReturnType<typeof prepareInstall>>) => [
+      ...p.plan.files.filter((f) => f.action !== 'unchanged').map((f) => `${f.action} ${f.path}`),
+      ...p.plan.removals.map((r) => `remove ${r.path}`),
+    ];
+
+    await install(ctx, { add: [dep('acme/a')], targets: ['claude', 'cursor'], initName: 'p' });
+
+    // Adding b for Claude Code alone leaves a, installed for both tools, untouched.
+    const addB = await install(ctx, { add: [dep('acme/b')], targets: ['claude'] });
+    expect(actions(addB.prepared)).toEqual(['create .claude/skills/b/SKILL.md']);
+    expect(await manifest()).toEqual({
+      targets: ['claude', 'cursor'],
+      apm: ['acme/a', { git: 'acme/b', targets: ['claude'] }],
+    });
+    expect(await installedTargets()).toEqual({ a: ['claude', 'cursor'], b: ['claude'] });
+
+    // The manifest describes the installation: a replay changes nothing.
+    const replay = await prepareInstall(ctx, { frozen: true });
+    expect(actions(replay)).toEqual([]);
+    await discardInstall(replay);
+
+    // A tool new to the project: a and b keep theirs, through a restriction of their own.
+    const addC = await install(ctx, { add: [dep('acme/c')], targets: ['codex'] });
+    expect(actions(addC.prepared)).toEqual(['create .agents/skills/c/SKILL.md']);
+    expect(await manifest()).toEqual({
+      targets: ['claude', 'cursor', 'codex'],
+      apm: [
+        { git: 'acme/a', targets: ['claude', 'cursor'] },
+        { git: 'acme/b', targets: ['claude'] },
+        { git: 'acme/c', targets: ['codex'] },
+      ],
+    });
+
+    // update <name> --tool changes the tools of that package only.
+    const updA = await install(ctx, { update: ['a'], targets: ['claude'] });
+    expect(actions(updA.prepared)).toEqual(['remove .agents/skills/a/SKILL.md']);
+    expect(await installedTargets()).toEqual({ a: ['claude'], b: ['claude'], c: ['codex'] });
+
+    // --tool on a removal changes nothing for the packages that stay.
+    const rmB = await install(ctx, { remove: ['b'], targets: ['cursor'] });
+    expect(actions(rmB.prepared)).toEqual(['remove .claude/skills/b/SKILL.md']);
+    expect(await installedTargets()).toEqual({ a: ['claude'], c: ['codex'] });
+
+    // install --tool, with no package named, sets the tools of every package and of the project.
+    await install(ctx, { targets: ['cursor'] });
+    expect(await manifest()).toEqual({ targets: ['cursor'], apm: ['acme/a', 'acme/c'] });
+    expect((await listTree(ctx.root)).filter((f) => f.endsWith('SKILL.md'))).toEqual([
+      '.agents/skills/a/SKILL.md',
+      '.agents/skills/c/SKILL.md',
+    ]);
+  });
+
+  it('deploys a transitive package to the tools of the package that brought it in', async () => {
+    const lib = await gitRepo({ 'SKILL.md': '---\nname: lib\ndescription: Lib.\n---\n' });
+    const app = await gitRepo({
+      'apm.yml': 'name: app\nversion: 1.0.0\ndependencies:\n  apm:\n    - acme/lib\n',
+      '.apm/skills/app-skill/SKILL.md': '---\nname: app-skill\ndescription: App.\n---\n',
+    });
+    const solo = await gitRepo({ 'SKILL.md': '---\nname: solo\ndescription: Solo.\n---\n' });
+    const ctx = await testContext({
+      'github.com/acme/lib': lib.dir,
+      'github.com/acme/app': app.dir,
+      'github.com/acme/solo': solo.dir,
+    });
+    await install(ctx, { add: [dep('acme/solo')], targets: ['claude', 'cursor'], initName: 'p' });
+    await install(ctx, { add: [dep('acme/app')], targets: ['claude'] });
+    const targets = Object.fromEntries(listInstalled(await loadLock(ctx)).map((p) => [p.name, p.targets]));
+    expect(targets).toEqual({ solo: ['claude', 'cursor'], app: ['claude'], lib: ['claude'] });
+  });
+
   it('requires a target, and detects it when no option is given', async () => {
     const repo = await gitRepo({ 'SKILL.md': '---\nname: solo\ndescription: Seul.\n---\n' });
     const ctx = await testContext({ 'github.com/acme/solo': repo.dir });

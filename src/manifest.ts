@@ -336,6 +336,25 @@ export class ManifestFile {
     return out;
   }
 
+  /**
+   * Declares the target tools of the project (`targets:`), in place of `target:` if present.
+   * A new key is written just before `dependencies`, where a reader looks for it.
+   */
+  setTargets(targets: string[]): void {
+    const map = this.doc.contents as YAMLMap;
+    if (map.has('target')) map.delete('target');
+    const node = this.doc.createNode([...targets]) as YAMLSeq;
+    node.flow = false;
+    if (map.has('targets')) map.set('targets', node);
+    else {
+      const at = map.items.findIndex((p) => isScalar(p.key) && p.key.value === 'dependencies');
+      const pair = this.doc.createPair('targets', node);
+      if (at >= 0) map.items.splice(at, 0, pair);
+      else map.items.push(pair);
+    }
+    this.manifest.targets = [...targets];
+  }
+
   /** Removes the direct dependency with the given identity. Returns `false` if it is absent. */
   removeApmDependency(identity: string): boolean {
     const index = this.manifest.apm.findIndex((d) => depIdentity(d) === identity);
