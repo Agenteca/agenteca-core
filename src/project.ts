@@ -29,7 +29,7 @@ import {
   serializeLockfile,
 } from './lockfile.js';
 import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
-import { type PackageSummary, readPackage, summarizePackage } from './package.js';
+import { type PackageContent, type PackageSummary, readPackage, summarizePackage } from './package.js';
 import { checkOutdated, type OutdatedInfo, resolveAll, type ResolvedPackage } from './resolver.js';
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { t } from './i18n.js';
@@ -153,6 +153,18 @@ export interface PreparedInstall {
     workDir: string;
     mcpConfigs: Record<string, unknown>;
   };
+}
+
+/**
+ * Tools for which installing this content writes something, in project scope. A package whose
+ * only content no adapter can deploy for a tool (an agent for a tool without agents, a hook that
+ * runs a script of the package) installs nothing there, whatever it declares.
+ */
+export function deployableTargets(content: PackageContent): Target[] {
+  return SUPPORTED_TARGETS.filter((target) => {
+    const res = ADAPTERS[target](content, { scope: 'project', packageSlug: slug(content.name) });
+    return res.files.length + res.merges.length > 0;
+  });
 }
 
 function slug(name: string): string {
@@ -403,6 +415,19 @@ export async function prepareInstall(
         const alreadyInstalled = prevTargets.includes(target);
         executables.push(...res.executables.map((e) => ({ ...e, package: pkg.identity, alreadyInstalled })));
         diagnostics.push(...res.diagnostics);
+      }
+      if (
+        change !== 'unchanged' &&
+        pkgTargets.length > 0 &&
+        packageOps.files.length + packageOps.merges.length === 0
+      ) {
+        diagnostics.push({
+          code: 'PACKAGE_NOTHING_TO_INSTALL',
+          message: t(
+            '{0}: nothing to install for {1}: none of its content can be deployed for these tools.',
+            [pkg.content.name, pkgTargets.join(', ')],
+          ),
+        });
       }
       ops.push(packageOps);
       for (const f of pkg.content.sourceFiles)
@@ -707,7 +732,7 @@ export async function inspectPackage(
     const out: PackageInspection = {
       dep: canonicalDepString(ref),
       identity: pkg.identity,
-      summary: summarizePackage(pkg.content),
+      summary: { ...summarizePackage(pkg.content), deployableTargets: deployableTargets(pkg.content) },
       dependencies: (pkg.content.manifest?.apm ?? []).map((d) => canonicalDepString(d)),
       files: pkg.content.sourceFiles.map((f) => {
         const file: InspectedFile = { path: f.relPath, size: f.bytes.length };
@@ -793,7 +818,7 @@ export async function inspectServedPackage(
     const out: PackageInspection = {
       dep: canonicalDepString(ref),
       identity: depIdentity(ref),
-      summary: summarizePackage(content),
+      summary: { ...summarizePackage(content), deployableTargets: deployableTargets(content) },
       dependencies: (content.manifest?.apm ?? []).map((d) => canonicalDepString(d)),
       files: listed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
       findings,

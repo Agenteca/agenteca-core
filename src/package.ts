@@ -581,6 +581,11 @@ export interface PackageSummary {
   instructions: string[];
   hooks: Array<{ name: string; events: string[] }>;
   mcpServers: Array<{ name: string; transport?: string; command?: string; args?: string[]; url?: string }>;
+  /**
+   * Tools for which an installation writes something (files or configuration entries), as computed
+   * by the adapters. Set by the inspection functions; absent from the summaries of an installation.
+   */
+  deployableTargets?: string[];
 }
 
 export function summarizePackage(content: PackageContent): PackageSummary {

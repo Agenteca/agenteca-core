@@ -197,6 +197,7 @@
   "{0}: invalid YAML — {1}": "{0}：YAML 无效 — {1}",
   "{0}: no hook declared": "{0}：未声明任何 hook",
   "{0}: none of the requested skills ({1}) exists. Available: {2}.": "{0}：请求的 skill（{1}）都不存在。可用的有：{2}。",
+  "{0}: nothing to install for {1}: none of its content can be deployed for these tools.": "{0}：没有可为 {1} 安装的内容：其任何内容都无法部署到这些工具。",
   "{0}: reference \"{1}\" does not exist (neither a tag nor a branch)": "{0}：引用“{1}”不存在（既不是标签也不是分支）",
   "{0}: reference \"{1}\" requested by {2} is overridden by \"{3}\"": "{0}：{2} 请求的引用“{1}”已被“{3}”取代",
   "{0}: the repository has no default branch": "{0}：仓库没有默认分支",

@@ -197,6 +197,7 @@
   "{0}: invalid YAML — {1}": "{0} : YAML invalide — {1}",
   "{0}: no hook declared": "{0} : aucun hook déclaré",
   "{0}: none of the requested skills ({1}) exists. Available: {2}.": "{0} : aucun des skills demandés ({1}) n’existe. Disponibles : {2}.",
+  "{0}: nothing to install for {1}: none of its content can be deployed for these tools.": "{0} : rien à installer pour {1} : aucun de ses contenus ne peut être déployé pour ces outils.",
   "{0}: reference \"{1}\" does not exist (neither a tag nor a branch)": "{0} : la référence « {1} » n’existe pas (ni tag ni branche)",
   "{0}: reference \"{1}\" requested by {2} is overridden by \"{3}\"": "{0} : la référence « {1} » demandée par {2} est supplantée par « {3} »",
   "{0}: the repository has no default branch": "{0} : le dépôt n’a pas de branche par défaut",

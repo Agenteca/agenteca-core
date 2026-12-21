@@ -499,6 +499,26 @@ describe('cycle de vie complet', () => {
     await discardInstall(more);
   });
 
+  it('tells which tools a package installs something for, and warns when it installs nothing', async () => {
+    const repo = await gitRepo({
+      'apm.yml': 'name: only-agent\nversion: 1.0.0\n',
+      '.apm/agents/reviewer.agent.md': '---\ndescription: Reviews.\n---\n\nReview the code.\n',
+    });
+    const ctx = await testContext({ 'github.com/acme/only-agent': repo.dir });
+    const info = await inspectPackage(ctx, 'acme/only-agent');
+    expect(info.summary.deployableTargets).toContain('claude');
+    expect(info.summary.deployableTargets).not.toContain('deepseek');
+
+    const prepared = await prepareInstall(ctx, {
+      add: [dep('acme/only-agent')],
+      targets: ['deepseek'],
+      initName: 'p',
+    });
+    expect(prepared.plan.files).toEqual([]);
+    expect(prepared.diagnostics.map((d) => d.code)).toContain('PACKAGE_NOTHING_TO_INSTALL');
+    await discardInstall(prepared);
+  });
+
   it('deploys a transitive package to the tools of the package that brought it in', async () => {
     const lib = await gitRepo({ 'SKILL.md': '---\nname: lib\ndescription: Lib.\n---\n' });
     const app = await gitRepo({

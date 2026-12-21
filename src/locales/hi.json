@@ -197,6 +197,7 @@
   "{0}: invalid YAML — {1}": "{0}: अमान्य YAML — {1}",
   "{0}: no hook declared": "{0}: कोई hook घोषित नहीं",
   "{0}: none of the requested skills ({1}) exists. Available: {2}.": "{0}: माँगे गए skills ({1}) में से कोई मौजूद नहीं है। उपलब्ध: {2}।",
+  "{0}: nothing to install for {1}: none of its content can be deployed for these tools.": "{0}: {1} के लिए इंस्टॉल करने को कुछ नहीं: इसकी कोई भी सामग्री इन टूल के लिए डिप्लॉय नहीं की जा सकती।",
   "{0}: reference \"{1}\" does not exist (neither a tag nor a branch)": "{0}: संदर्भ \"{1}\" मौजूद नहीं है (न टैग, न ब्रांच)",
   "{0}: reference \"{1}\" requested by {2} is overridden by \"{3}\"": "{0}: {2} द्वारा माँगा गया संदर्भ \"{1}\", \"{3}\" से बदला गया",
   "{0}: the repository has no default branch": "{0}: रिपॉज़िटरी में कोई डिफ़ॉल्ट ब्रांच नहीं है",
