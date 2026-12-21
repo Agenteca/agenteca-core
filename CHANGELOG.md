@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-21
+
 ### Fixed
 
 - The tools chosen for an installation (`targets` of the request, `--tool` in `ahub`) now apply only to the packages the request names: those added, or those updated by name. The other packages keep their tools. Before, they applied to the whole project for that run without being written to `apm.yml`: adding a package for one tool removed the files of the other tools for every package already installed, and the next `install` wrote them again. With no package named (`install`, `update` of everything), the chosen tools apply to every package and become the project's.
