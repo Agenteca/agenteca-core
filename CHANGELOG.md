@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- Each executable item of an installation (`ExecutableNotice`) gives the package that brings it (`package`) and whether the same version of that package already deployed it for that tool (`alreadyInstalled`): it was accepted at an earlier installation.
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed

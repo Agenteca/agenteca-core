@@ -377,6 +377,13 @@ export async function prepareInstall(
           );
         }
       }
+      const prev = locked.get(pkg.identity);
+      const change: PackageReport['change'] = !prev
+        ? 'added'
+        : prev.resolved_commit !== pkg.commit || prev.content_hash !== pkg.contentHash
+          ? 'updated'
+          : 'unchanged';
+      const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
       const packageOps: PackageOps = {
         identity: pkg.identity,
         name: pkg.content.name,
@@ -393,7 +400,8 @@ export async function prepareInstall(
         });
         packageOps.files.push(...res.files);
         packageOps.merges.push(...res.merges);
-        executables.push(...res.executables);
+        const alreadyInstalled = prevTargets.includes(target);
+        executables.push(...res.executables.map((e) => ({ ...e, package: pkg.identity, alreadyInstalled })));
         diagnostics.push(...res.diagnostics);
       }
       ops.push(packageOps);
@@ -401,18 +409,13 @@ export async function prepareInstall(
         scanInputs.push({ path: `${pkg.content.name}/${f.relPath}`, bytes: f.bytes });
       for (const m of pkg.content.mcp) if (m.registry === false) mcpConfigs[m.name] = { ...m };
 
-      const prev = locked.get(pkg.identity);
       const report: PackageReport = {
         identity: pkg.identity,
         name: pkg.content.name,
         source: pkg.source,
         depth: pkg.depth,
         direct: pkg.depth === 1,
-        change: !prev
-          ? 'added'
-          : prev.resolved_commit !== pkg.commit || prev.content_hash !== pkg.contentHash
-            ? 'updated'
-            : 'unchanged',
+        change,
         targets: pkgTargets,
         summary: summarizePackage(pkg.content),
       };

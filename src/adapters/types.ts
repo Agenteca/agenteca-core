@@ -31,6 +31,13 @@ export interface ExecutableNotice {
   /** Hook event, or MCP transport. */
   detail: string;
   command: string;
+  /** Identity of the package that brings it (set by the installation, not by the adapters). */
+  package?: string;
+  /**
+   * True when the same version of the package already deployed it for this tool: the user
+   * accepted it at an earlier installation, and an interface may show it more discreetly.
+   */
+  alreadyInstalled?: boolean;
 }
 
 export interface AdapterResult {

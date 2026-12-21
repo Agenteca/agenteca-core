@@ -168,6 +168,9 @@ describe('cycle de vie complet', () => {
     expect(replay.packages[0]).toMatchObject({ commit: v11, change: 'unchanged' });
     expect(replay.plan.files.every((f) => f.action === 'unchanged')).toBe(true);
     expect(replay.plan.merges.every((m) => m.action === 'unchanged')).toBe(true);
+    // The executable items were accepted at the first installation.
+    expect(replay.executables.length).toBeGreaterThan(0);
+    expect(replay.executables.every((e) => e.alreadyInstalled === true && e.package === ID)).toBe(true);
     await applyInstall(replay);
     expect(await listTree(ctx.root)).toEqual(installedTree);
 
@@ -195,6 +198,8 @@ describe('cycle de vie complet', () => {
     expect(
       upd.prepared.plan.files.find((f) => f.path === '.claude/skills/hello-skill/SKILL.md')!.action,
     ).toBe('update');
+    // A new version: its executable items are shown again.
+    expect(upd.prepared.executables.some((e) => e.alreadyInstalled)).toBe(false);
     expect(await readFile(path.join(ctx.root, '.agents/skills/hello-skill/SKILL.md'), 'utf8')).toContain(
       'version 1.2.0',
     );
@@ -479,6 +484,19 @@ describe('cycle de vie complet', () => {
       '.agents/skills/a/SKILL.md',
       '.agents/skills/c/SKILL.md',
     ]);
+  });
+
+  it('shows again the executable items of a tool new to a package', async () => {
+    const repo = await gitRepo(demoPackage('1.0.0'), 'v1.0.0');
+    const ctx = await testContext({ [ID]: repo.dir });
+    await install(ctx, { add: [dep('acme/demo-pack')], targets: ['claude'], initName: 'p' });
+    const more = await prepareInstall(ctx, { update: ['demo-pack'], targets: ['claude', 'codex'] });
+    const byTarget = (t: string) => more.executables.filter((e) => e.target === t);
+    expect(byTarget('claude').length).toBeGreaterThan(0);
+    expect(byTarget('claude').every((e) => e.alreadyInstalled)).toBe(true);
+    expect(byTarget('codex').length).toBeGreaterThan(0);
+    expect(byTarget('codex').some((e) => e.alreadyInstalled)).toBe(false);
+    await discardInstall(more);
   });
 
   it('deploys a transitive package to the tools of the package that brought it in', async () => {
