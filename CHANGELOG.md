@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
 ### Added
 
 - Agents and commands reach the tools that have none, as skills: agents for DeepSeek Harness and TRAE, commands for DeepSeek Harness and Kimi Code. A skill of the same name says to follow the agent's or the command's instructions, with the same bytes for every tool and every language, so that one copy is shared. A name not valid for a skill, or taken, is reported and skipped. The audit of the catalog on 21/12 found 27 packages that installed nothing in one of these tools.
