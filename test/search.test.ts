@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type CatalogEntry, rankEntries, relevance, searchRegistries } from '../src/index.js';
 
@@ -31,52 +34,61 @@ describe('relevance of search results', () => {
   });
 });
 
+/** An Agenteca server: with `q`, it answers in its own order, as the real one does. */
+const server = (answers: Record<string, string[]>, asked: string[] = []): typeof fetch =>
+  (async (url: string) => {
+    const q = new URL(url).searchParams.get('q') ?? '';
+    asked.push(q);
+    const items = (answers[q] ?? []).map((name) => ({ name, source: `acme/${name}` }));
+    return new Response(JSON.stringify({ items, total: items.length }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+const agenteca = { name: 'agenteca', kind: 'server' as const, url: 'https://catalog.example' };
+const context = (fetchFake: typeof fetch) =>
+  ({ git: {}, home: '/nonexistent', cwd: '/nonexistent', fetch: fetchFake }) as never;
+
 describe('searchRegistries', () => {
-  it('returns the most relevant packages of an Agenteca server first', async () => {
-    const items = [
-      { name: 'canvas-design', source: 'a/s/canvas', description: 'Art in .png and .pdf', stars: 207 },
-      { name: 'docx', source: 'a/s/docx', description: 'Word files, exported to PDF', stars: 207 },
-      { name: 'openai-pdf', source: 'o/s/pdf', stars: 29 },
-      { name: 'pdf', source: 'a/s/pdf', stars: 207 },
-      { name: 'yeet', source: 'o/s/yeet', description: 'Commit and push' },
-    ];
-    const fetchFake = (async () =>
-      new Response(JSON.stringify({ items, total: items.length }), {
-        headers: { 'content-type': 'application/json' },
-      })) as typeof fetch;
-    const found = await searchRegistries(
-      [{ name: 'agenteca', kind: 'server', url: 'https://catalog.example' }],
-      'pdf',
-      { git: {}, home: '/nonexistent', cwd: '/nonexistent', fetch: fetchFake } as never,
-    );
+  it('lets an Agenteca server search: a need in plain words finds packages whose texts do not match', async () => {
+    const asked: string[] = [];
+    const fetchFake = server({ 'relire mon code': ['code-review', 'pr-review-toolkit'] }, asked);
+    const found = await searchRegistries([agenteca], ' relire mon code ', context(fetchFake));
     expect(found.failures).toEqual([]);
-    expect(found.entries.map((e) => e.name)).toEqual(['pdf', 'openai-pdf', 'canvas-design', 'docx']);
+    expect(asked).toEqual(['relire mon code']);
+    expect(found.entries.map((e) => `${e.name}@${e.registry}`)).toEqual([
+      'code-review@agenteca',
+      'pr-review-toolkit@agenteca',
+    ]);
   });
 
-  it('finds the packages of a publisher by the source', async () => {
-    const items = [
-      { name: 'pdf', source: 'anthropics/skills/skills/pdf' },
-      { name: 'yeet', source: 'openai/skills/skills/.curated/yeet', description: 'Commit and push' },
-      { name: 'code-review', source: 'anthropics/claude-plugins-official/plugins/code-review' },
-    ];
-    const fetchFake = (async () =>
-      new Response(JSON.stringify({ items, total: items.length }), {
-        headers: { 'content-type': 'application/json' },
-      })) as typeof fetch;
-    const search = async (query: string) =>
-      (
-        await searchRegistries(
-          [{ name: 'agenteca', kind: 'server', url: 'https://catalog.example' }],
-          query,
-          {
-            git: {},
-            home: '/nonexistent',
-            cwd: '/nonexistent',
-            fetch: fetchFake,
-          } as never,
-        )
-      ).entries.map((e) => e.name);
-    expect(await search('anthropic')).toEqual(['pdf', 'code-review']);
-    expect(await search('openai')).toEqual(['yeet']);
+  it('puts first the package named exactly like the query, then the answers of the server', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'ahub-search-'));
+    try {
+      await mkdir(path.join(dir, '.claude-plugin'));
+      await writeFile(
+        path.join(dir, '.claude-plugin', 'marketplace.json'),
+        JSON.stringify({
+          name: 'team',
+          plugins: [
+            { name: 'yeet', source: './yeet', description: 'Commit and push' },
+            { name: 'pdf-forms', source: './forms' },
+            { name: 'pdf', source: './pdf' },
+          ],
+        }),
+      );
+      const found = await searchRegistries(
+        [agenteca, { name: 'team', kind: 'path', url: dir }],
+        'pdf',
+        context(server({ pdf: ['docx', 'openai-pdf'] })),
+      );
+      expect(found.entries.map((e) => e.name)).toEqual(['pdf', 'docx', 'openai-pdf', 'pdf-forms']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('gives the whole catalog in the order of the registries when nothing is searched', async () => {
+    const found = await searchRegistries([agenteca], '', context(server({ '': ['zeta', 'alpha'] })));
+    expect(found.entries.map((e) => e.name)).toEqual(['zeta', 'alpha']);
   });
 });

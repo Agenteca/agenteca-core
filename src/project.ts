@@ -29,8 +29,15 @@ import {
   serializeLockfile,
 } from './lockfile.js';
 import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
+import { compareUrl, describeChanges, type PackageChanges } from './changes.js';
 import { type PackageContent, type PackageSummary, readPackage, summarizePackage } from './package.js';
-import { checkOutdated, type OutdatedInfo, resolveAll, type ResolvedPackage } from './resolver.js';
+import {
+  checkOutdated,
+  type OutdatedInfo,
+  readEarlierVersion,
+  resolveAll,
+  type ResolvedPackage,
+} from './resolver.js';
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { t } from './i18n.js';
 import { splitFrontmatter } from './yaml.js';
@@ -107,6 +114,12 @@ export interface InstallRequest {
   remove?: string[];
   /** Direct dependencies to resolve again; `all` for every one. */
   update?: string[] | 'all';
+  /**
+   * Tools to give to dependencies, on top of the ones they have: a direct dependency by identity, or
+   * a new one, added for these tools only. Nothing is resolved again. Used to copy skills from one
+   * tool to another.
+   */
+  give?: Array<{ dependency: string | DepRef; targets: Target[] }>;
   frozen?: boolean;
   targets?: Target[];
   legacySkillPaths?: boolean;
@@ -129,6 +142,8 @@ export interface PackageReport {
   previousCommit?: string;
   targets: Target[];
   summary: PackageSummary;
+  /** What the update changes in the package, when the version installed can still be read. */
+  changes?: PackageChanges;
 }
 
 export interface PreparedInstall {
@@ -212,6 +227,56 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((x) => b.includes(x));
 const isSupported = (name: string): boolean => (SUPPORTED_TARGETS as readonly string[]).includes(name);
 
+/** The tools of a dependency among those of the project. */
+const restricted = (base: Target[], ref: DepRef): Target[] =>
+  ref.targets && ref.targets.length > 0 ? base.filter((t) => ref.targets!.includes(t)) : base;
+
+/** Writes the tools `wanted` for a dependency, as a restriction of the project's when they differ. */
+function restrictTo(manifestFile: ManifestFile, ref: DepRef, project: Target[], wanted: Target[]): void {
+  // An empty set cannot be written (an OpenAPM restriction has at least one tool): a package
+  // restricted to tools the project did not have keeps its restriction, which it now meets.
+  if (wanted.length === 0 || sameSet(restricted(project, ref), wanted)) return;
+  const next: DepRef = { ...ref };
+  const kept = (ref.targets ?? []).filter((x) => !isSupported(x));
+  if (sameSet(wanted, project) && kept.length === 0) delete next.targets;
+  else next.targets = [...project.filter((x) => wanted.includes(x)), ...kept];
+  manifestFile.setApmDependency(next);
+}
+
+/**
+ * Gives tools to some dependencies, on top of the ones they have (`fresh`: added by this request,
+ * they have none yet). The project's `targets` gain the tools it did not have, and every other
+ * dependency keeps its own. Returns the project's targets.
+ */
+function giveTargets(
+  ctx: ProjectContext,
+  manifestFile: ManifestFile,
+  gifts: Map<string, Target[]>,
+  fresh: Set<string>,
+  diagnostics: Diagnostic[],
+): Target[] {
+  const manifest = manifestFile.manifest;
+  const given = [...new Set([...gifts.values()].flat())];
+  let before: Target[] = [];
+  try {
+    before = selectTargets(ctx, undefined, manifest.targets, diagnostics);
+  } catch (e) {
+    if (!(e instanceof AhubError && e.code === 'NO_TARGET')) throw e;
+  }
+  const after = [...before, ...given.filter((x) => !before.includes(x))];
+  if (after.length > before.length && !manifest.targets?.includes('all')) {
+    const others = (manifest.targets ?? []).filter((d) => !isSupported(d));
+    manifestFile.setTargets([...after, ...others]);
+  }
+  for (const ref of [...manifest.apm]) {
+    const id = depIdentity(ref);
+    const has = fresh.has(id) ? [] : restricted(before, ref);
+    const more = gifts.get(id) ?? [];
+    restrictTo(manifestFile, ref, after, [...has, ...more.filter((x) => !has.includes(x))]);
+  }
+  return after;
+}
+
 /**
  * Applies the tools chosen with --tool to the packages a command names (`all`: every direct
  * dependency), and writes that choice in the manifest so that a later `install` reproduces it:
@@ -247,17 +312,8 @@ function chooseTargets(
   }
 
   for (const ref of [...manifest.apm]) {
-    const restricted = (base: Target[], r: DepRef) =>
-      r.targets && r.targets.length > 0 ? base.filter((t) => r.targets!.includes(t)) : base;
     const wanted = all || named.has(depIdentity(ref)) ? chosen : restricted(before, ref);
-    // An empty set cannot be written (an OpenAPM restriction has at least one tool): a package
-    // restricted to tools the project did not have keeps its restriction, which it now meets.
-    if (wanted.length === 0 || sameSet(restricted(after, ref), wanted)) continue;
-    const next: DepRef = { ...ref };
-    const kept = (ref.targets ?? []).filter((x) => !isSupported(x));
-    if (sameSet(wanted, after) && kept.length === 0) delete next.targets;
-    else next.targets = [...after.filter((x) => wanted.includes(x)), ...kept];
-    manifestFile.setApmDependency(next);
+    restrictTo(manifestFile, ref, after, wanted);
   }
   return after;
 }
@@ -329,6 +385,21 @@ export async function prepareInstall(
     }
   }
 
+  const gifts = new Map<string, Target[]>();
+  const fresh = new Set<string>();
+  for (const { dependency, targets: more } of req.give ?? []) {
+    const id = typeof dependency === 'string' ? dependency : depIdentity(dependency);
+    if (!manifestFile.manifest.apm.some((d) => depIdentity(d) === id)) {
+      if (typeof dependency === 'string')
+        throw new AhubError('NOT_FOUND', t('"{0}" is not a direct dependency of this project', [id]), {
+          query: id,
+        });
+      manifestFile.setApmDependency(dependency);
+      fresh.add(id);
+    }
+    gifts.set(id, [...new Set([...(gifts.get(id) ?? []), ...more])]);
+  }
+
   const manifest = manifestFile.manifest;
   // --tool concerns the packages the command names (add, update <names>), or all of them
   // (install, update): the others keep their tools. Nothing to choose for a removal.
@@ -340,9 +411,12 @@ export async function prepareInstall(
       : refresh.size > 0
         ? refresh
         : undefined;
-  const targets = named
-    ? chooseTargets(ctx, manifestFile, chosen!, named, diagnostics)
-    : selectTargets(ctx, undefined, manifest.targets, diagnostics);
+  const targets =
+    gifts.size > 0
+      ? giveTargets(ctx, manifestFile, gifts, fresh, diagnostics)
+      : named
+        ? chooseTargets(ctx, manifestFile, chosen!, named, diagnostics)
+        : selectTargets(ctx, undefined, manifest.targets, diagnostics);
   const locked = new Map<string, LockEntry>();
   for (const e of previousLock?.dependencies ?? []) locked.set(entryIdentity(e), e);
 
@@ -450,6 +524,14 @@ export async function prepareInstall(
       if (pkg.resolvedTag) report.resolvedTag = pkg.resolvedTag;
       if (prev?.resolved_commit && prev.resolved_commit !== pkg.commit)
         report.previousCommit = prev.resolved_commit;
+      if (change === 'updated' && report.previousCommit && pkg.commit) {
+        const before = await readEarlierVersion(pkg.ref, report.previousCommit, { git: ctx.git, workDir });
+        if (before) {
+          report.changes = describeChanges(before, pkg.content);
+          const url = compareUrl(pkg.ref.repoUrl!, report.previousCommit, pkg.commit);
+          if (url) report.changes.compareUrl = url;
+        }
+      }
       reports.push(report);
     }
 

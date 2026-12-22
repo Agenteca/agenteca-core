@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { packageScripts } from './changes.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { MANIFEST_FILE, type Manifest, ManifestFile, type McpDependency } from './manifest.js';
 import { splitFrontmatter } from './yaml.js';
@@ -581,6 +582,8 @@ export interface PackageSummary {
   instructions: string[];
   hooks: Array<{ name: string; events: string[] }>;
   mcpServers: Array<{ name: string; transport?: string; command?: string; args?: string[]; url?: string }>;
+  /** Scripts among the files, by path: the assistant may run them during a task, never the installation. */
+  scripts: string[];
   /**
    * Tools for which an installation writes something (files or configuration entries), as computed
    * by the adapters. Set by the inspection functions; absent from the summaries of an installation.
@@ -612,6 +615,7 @@ export function summarizePackage(content: PackageContent): PackageSummary {
       if (m.url) o.url = m.url;
       return o;
     }),
+    scripts: packageScripts(content),
   };
   if (content.version) summary.version = content.version;
   if (content.description) summary.description = content.description;

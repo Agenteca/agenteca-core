@@ -70,10 +70,15 @@ async function catalogFromDir(
   );
 }
 
-/** Loads the full catalog of a registry. */
+/**
+ * Loads the full catalog of a registry. With `query`, an Agenteca server only gives the packages
+ * that answer it, best first (it knows the translations, the synonyms and the examples of requests);
+ * the other registries give everything.
+ */
 export async function loadCatalog(
   reg: RegistryConfig,
   ctx: RegistryContext,
+  query = '',
 ): Promise<{ catalog: Catalog; diagnostics: Diagnostic[] }> {
   if (reg.kind === 'path') {
     const dir = resolveLocalPath(reg.url, ctx.cwd, ctx.home);
@@ -110,10 +115,11 @@ export async function loadCatalog(
   // the catalog has translated them.
   const locale = getLocale();
   const lang = locale === 'en' ? '' : `&lang=${locale}`;
+  const q = query.trim() ? `&q=${encodeURIComponent(query.trim().slice(0, 200))}` : '';
   for (let page = 1; page <= 50; page++) {
     let res: Response;
     try {
-      res = await doFetch(`${base}/api/v1/packages?page=${page}&pageSize=100${lang}`, {
+      res = await doFetch(`${base}/api/v1/packages?page=${page}&pageSize=100${lang}${q}`, {
         headers: { accept: 'application/json' },
       });
     } catch (e) {
@@ -222,18 +228,23 @@ export async function searchRegistries(
   if (opts.registry && selected.length === 0)
     throw new AhubError('NOT_FOUND', t('unknown registry "{0}"', [opts.registry]));
   const result: SearchResult = { entries: [], failures: [] };
+  const answered: RegistryEntry[] = [];
+  const matching: RegistryEntry[] = [];
   for (const reg of selected) {
     try {
-      const { catalog } = await loadCatalog(reg, ctx);
+      const { catalog } = await loadCatalog(reg, ctx, query);
       for (const e of catalog.entries) {
-        if (!matchesQuery(e, query)) continue;
+        if (reg.kind !== 'server' && !matchesQuery(e, query)) continue;
         if (opts.tool && e.tools && e.tools.length > 0 && !e.tools.includes(opts.tool)) continue;
-        result.entries.push({ ...e, registry: reg.name });
+        (reg.kind === 'server' && query.trim() ? answered : matching).push({ ...e, registry: reg.name });
       }
     } catch (e) {
       result.failures.push({ registry: reg.name, message: e instanceof Error ? e.message : String(e) });
     }
   }
-  if (query.trim()) result.entries = rankEntries(result.entries, query);
+  // The answers of a server keep its order; a package named exactly like the query still comes first.
+  const found = [...answered, ...(query.trim() ? rankEntries(matching, query) : matching)];
+  const exact = (e: RegistryEntry): boolean => query.trim() !== '' && relevance(e, query) === 0;
+  result.entries = [...found.filter(exact), ...found.filter((e) => !exact(e))];
   return result;
 }

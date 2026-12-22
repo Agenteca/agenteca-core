@@ -5,6 +5,17 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- `listSkills(ctx)`: the skills in the folders of each tool, installed by Agenteca or written by the user, with the tools that read each copy. `skillFolders(target, scope)` gives these folders, including the ones a tool also reads according to its documentation (Cursor and OpenCode read `.claude/skills/`; checked on 22 December 2026).
+- `planCopy(ctx, { from, to, skills })` prepares the copy of skills from one tool to others, as a request for `prepareInstall`. New field `give` of the request: tools given to some dependencies on top of the ones they have, the others keeping theirs, with no new resolution.
+- `changes` on an updated package: skills, agents, commands, instructions, hooks, MCP servers and scripts added, changed or removed, files, and the comparison page of GitHub or GitLab. Read from the version installed, in the local copy of the repository; absent when it can no longer be read. Also `describeChanges()`, `compareUrl()`, `isScript()`.
+- `summary.scripts`: the scripts among the files of a package.
+
+### Changed
+
+- `searchRegistries` sends the query to Agenteca servers and keeps the order of their answers: they know the translations, the synonyms and the examples of requests. The other registries are still searched locally. A package named exactly like the query comes first.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

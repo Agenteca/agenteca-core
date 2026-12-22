@@ -8,17 +8,19 @@ It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without d
 
 ## What it does
 
-| Area | Module | Standard followed |
-|---|---|---|
-| Manifest | `manifest.ts`, `depref.ts` | OpenAPM §4 |
-| Lockfile and hashes | `lockfile.ts`, `hash.ts` | OpenAPM §5 |
-| Version resolution | `resolver.ts`, `git.ts` | OpenAPM §7, SemVer (node-semver dialect) |
-| Package reading | `package.ts` | OpenAPM §8.1, Agent Skills |
-| Per-tool adapters | `adapters/` | OpenAPM target matrix, documentation of each tool |
-| Deployment and removal | `deploy.ts`, `merge.ts` | — |
-| Security scan | `scan.ts` | SARIF 2.1.0 |
-| Marketplaces and registries | `marketplace.ts`, `registry.ts` | Native formats of Claude Code, Codex, Copilot CLI, Cursor |
-| Messages in five languages | `i18n.ts`, `locales/` | — |
+| Area                                          | Module                          | Standard followed                                         |
+| --------------------------------------------- | ------------------------------- | --------------------------------------------------------- |
+| Manifest                                      | `manifest.ts`, `depref.ts`      | OpenAPM §4                                                |
+| Lockfile and hashes                           | `lockfile.ts`, `hash.ts`        | OpenAPM §5                                                |
+| Version resolution                            | `resolver.ts`, `git.ts`         | OpenAPM §7, SemVer (node-semver dialect)                  |
+| Package reading                               | `package.ts`                    | OpenAPM §8.1, Agent Skills                                |
+| Per-tool adapters                             | `adapters/`                     | OpenAPM target matrix, documentation of each tool         |
+| Deployment and removal                        | `deploy.ts`, `merge.ts`         | —                                                         |
+| What an update changes                        | `changes.ts`                    | —                                                         |
+| Skills of each tool, and copies between tools | `skills.ts`                     | Documentation of each tool                                |
+| Security scan                                 | `scan.ts`                       | SARIF 2.1.0                                               |
+| Marketplaces and registries                   | `marketplace.ts`, `registry.ts` | Native formats of Claude Code, Codex, Copilot CLI, Cursor |
+| Messages in five languages                    | `i18n.ts`, `locales/`           | —                                                         |
 
 Conformance, requirement by requirement, is detailed in [CONFORMANCE.md](CONFORMANCE.md).
 
@@ -41,30 +43,30 @@ console.log(prepared.plan.files, prepared.executables, prepared.findings);
 await applyInstall(prepared);
 ```
 
-`prepareInstall` also covers lockfile replay (`{ frozen: true }`), updates (`{ update: 'all' }`) and removal (`{ remove: ['code-review'] }`).
+`prepareInstall` also covers lockfile replay (`{ frozen: true }`), updates (`{ update: 'all' }`) and removal (`{ remove: ['code-review'] }`). `planCopy()` prepares the request that copies skills from one tool to another.
 
 ## Where files go
 
 Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copilot, `~/.claude.json` for Claude Code's MCP servers, `~/.config/opencode/` for OpenCode, `~/.qoder/settings.json` for Qoder's MCP servers, `~/.codebuddy/.mcp.json` for CodeBuddy's, `~/.zcode/cli/config.json` and `~/.zcode/skills/` for ZCode, `~/.trae/user_rules/` for TRAE's rules, `~/.gemini/config/` for Antigravity, with its skills in `~/.agents/skills/`).
 
-| Tool | Agents | Skills | Commands | Instructions | Hooks | MCP |
-|---|---|---|---|---|---|---|
-| Claude Code | `.claude/agents/*.md` | `.claude/skills/` | `.claude/commands/*.md` | `.claude/rules/*.md` | `.claude/settings.json` | `.mcp.json` |
-| Codex | `.codex/agents/*.toml` | `.agents/skills/` | converted to skills | not deployed | `.codex/hooks.json` | `.codex/config.toml` |
-| Copilot | `.github/agents/*.agent.md` | `.agents/skills/` | `.github/prompts/*.prompt.md` | `.github/instructions/` | `.github/hooks/*.json` | `.vscode/mcp.json` + `.github/mcp.json` |
-| Cursor | `.cursor/agents/*.md` | `.agents/skills/` | `.cursor/commands/*.md` | `.cursor/rules/*.mdc` | `.cursor/hooks.json` | `.cursor/mcp.json` |
-| OpenCode | `.opencode/agents/*.md` | `.agents/skills/` | `.opencode/commands/*.md` | `.opencode/instructions/*.md`, listed in `opencode.json` | not deployed | `opencode.json` (`mcp.servers`) |
-| Antigravity | `.agents/agents/*.md` | `.agents/skills/` | converted to skills | `.agents/rules/*.md` | `.agents/hooks.json` | `.agents/mcp_config.json` |
-| CodeBuddy | `.codebuddy/agents/*.md` | `.codebuddy/skills/` | `.codebuddy/commands/*.md` | `.codebuddy/rules/*.md` | `.codebuddy/settings.json` | `.mcp.json` |
-| DeepSeek Harness | not deployed | `.agents/skills/` | not deployed | not deployed | not deployed | not deployed |
-| Gemini CLI | `.gemini/agents/*.md` | `.agents/skills/` | `.gemini/commands/*.toml` | not deployed | `.gemini/settings.json` | `.gemini/settings.json` |
-| Junie (JetBrains) | `.junie/agents/*.md` | `.agents/skills/` | `.junie/commands/*.md` | `.junie/rules/*.md` (unscoped only) | `~/.junie/config.json` (user scope only) | `.junie/mcp/mcp.json` |
-| Kimi Code | `.kimi-code/agents/*.md` | `.agents/skills/` | not deployed | not deployed | `~/.kimi-code/config.toml` (user scope only) | `.kimi-code/mcp.json` |
-| Mistral Vibe | `.vibe/agents/*.toml` | `.agents/skills/` | converted to skills | not deployed | `.vibe/hooks.toml` | `.vibe/config.toml` (`[[mcp_servers]]`) |
-| Qoder | `.qoder/agents/*.md` | `.qoder/skills/` | `.qoder/commands/*.md` | `.qoder/rules/*.md` | `.qoder/settings.json` | `.mcp.json` |
-| Qwen Code | `.qwen/agents/*.md` | `.agents/skills/` | `.qwen/commands/*.md` | not deployed | `.qwen/settings.json` | `.qwen/settings.json` |
-| TRAE | not deployed | `.trae/skills/` | `.trae/commands/*.md` | `.trae/rules/*.md` | `.trae/hooks.json` | `.trae/mcp.json` (project scope only) |
-| ZCode | `.zcode/agents/*.md` | `.agents/skills/` | `.zcode/commands/*.md` | not deployed | `.zcode/config.json` (`hooks.events`) | `.zcode/config.json` (`mcp.servers`) |
+| Tool              | Agents                      | Skills               | Commands                      | Instructions                                             | Hooks                                        | MCP                                     |
+| ----------------- | --------------------------- | -------------------- | ----------------------------- | -------------------------------------------------------- | -------------------------------------------- | --------------------------------------- |
+| Claude Code       | `.claude/agents/*.md`       | `.claude/skills/`    | `.claude/commands/*.md`       | `.claude/rules/*.md`                                     | `.claude/settings.json`                      | `.mcp.json`                             |
+| Codex             | `.codex/agents/*.toml`      | `.agents/skills/`    | converted to skills           | not deployed                                             | `.codex/hooks.json`                          | `.codex/config.toml`                    |
+| Copilot           | `.github/agents/*.agent.md` | `.agents/skills/`    | `.github/prompts/*.prompt.md` | `.github/instructions/`                                  | `.github/hooks/*.json`                       | `.vscode/mcp.json` + `.github/mcp.json` |
+| Cursor            | `.cursor/agents/*.md`       | `.agents/skills/`    | `.cursor/commands/*.md`       | `.cursor/rules/*.mdc`                                    | `.cursor/hooks.json`                         | `.cursor/mcp.json`                      |
+| OpenCode          | `.opencode/agents/*.md`     | `.agents/skills/`    | `.opencode/commands/*.md`     | `.opencode/instructions/*.md`, listed in `opencode.json` | not deployed                                 | `opencode.json` (`mcp.servers`)         |
+| Antigravity       | `.agents/agents/*.md`       | `.agents/skills/`    | converted to skills           | `.agents/rules/*.md`                                     | `.agents/hooks.json`                         | `.agents/mcp_config.json`               |
+| CodeBuddy         | `.codebuddy/agents/*.md`    | `.codebuddy/skills/` | `.codebuddy/commands/*.md`    | `.codebuddy/rules/*.md`                                  | `.codebuddy/settings.json`                   | `.mcp.json`                             |
+| DeepSeek Harness  | not deployed                | `.agents/skills/`    | not deployed                  | not deployed                                             | not deployed                                 | not deployed                            |
+| Gemini CLI        | `.gemini/agents/*.md`       | `.agents/skills/`    | `.gemini/commands/*.toml`     | not deployed                                             | `.gemini/settings.json`                      | `.gemini/settings.json`                 |
+| Junie (JetBrains) | `.junie/agents/*.md`        | `.agents/skills/`    | `.junie/commands/*.md`        | `.junie/rules/*.md` (unscoped only)                      | `~/.junie/config.json` (user scope only)     | `.junie/mcp/mcp.json`                   |
+| Kimi Code         | `.kimi-code/agents/*.md`    | `.agents/skills/`    | not deployed                  | not deployed                                             | `~/.kimi-code/config.toml` (user scope only) | `.kimi-code/mcp.json`                   |
+| Mistral Vibe      | `.vibe/agents/*.toml`       | `.agents/skills/`    | converted to skills           | not deployed                                             | `.vibe/hooks.toml`                           | `.vibe/config.toml` (`[[mcp_servers]]`) |
+| Qoder             | `.qoder/agents/*.md`        | `.qoder/skills/`     | `.qoder/commands/*.md`        | `.qoder/rules/*.md`                                      | `.qoder/settings.json`                       | `.mcp.json`                             |
+| Qwen Code         | `.qwen/agents/*.md`         | `.agents/skills/`    | `.qwen/commands/*.md`         | not deployed                                             | `.qwen/settings.json`                        | `.qwen/settings.json`                   |
+| TRAE              | not deployed                | `.trae/skills/`      | `.trae/commands/*.md`         | `.trae/rules/*.md`                                       | `.trae/hooks.json`                           | `.trae/mcp.json` (project scope only)   |
+| ZCode             | `.zcode/agents/*.md`        | `.agents/skills/`    | `.zcode/commands/*.md`        | not deployed                                             | `.zcode/config.json` (`hooks.events`)        | `.zcode/config.json` (`mcp.servers`)    |
 
 Paths checked against the official documentation of each tool on 10 November 2026 (OpenCode V2: 8 December 2026; the ten other tools: 19 December 2026; Junie: 20 December 2026). Claude Code, Qoder and CodeBuddy share the same entry of `.mcp.json`. For OpenCode, an existing `opencode.jsonc` is used rather than creating `opencode.json`.
 
@@ -128,14 +130,14 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 
 ## Environment variables
 
-| Variable | Purpose |
-|---|---|
-| `AHUB_LANG` | Language of the messages: `en`, `fr`, `es`, `zh`, `hi`. |
-| `AHUB_CACHE_DIR` | Folder of the git cache (default: `~/.cache/ahub`). |
+| Variable           | Purpose                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `AHUB_LANG`        | Language of the messages: `en`, `fr`, `es`, `zh`, `hi`.                                            |
+| `AHUB_CACHE_DIR`   | Folder of the git cache (default: `~/.cache/ahub`).                                                |
 | `AHUB_GIT_MIRRORS` | JSON object `{"host/owner/repo": "url or path"}`: replaces the clone URL (company mirrors, tests). |
-| `AHUB_HOME` | Replaces the home folder (tests). |
-| `AHUB_CONFIG` | Path of the configuration file (default: `~/.config/ahub/config.json`). |
-| `AHUB_USER_DIR` | Folder of the user manifest (default: `~/.apm`). |
+| `AHUB_HOME`        | Replaces the home folder (tests).                                                                  |
+| `AHUB_CONFIG`      | Path of the configuration file (default: `~/.config/ahub/config.json`).                            |
+| `AHUB_USER_DIR`    | Folder of the user manifest (default: `~/.apm`).                                                   |
 
 ## Development
 

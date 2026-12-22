@@ -394,38 +394,64 @@ async function resolveGit(
     );
   }
 
-  const repoDir = path.join(opts.workDir, sha256Hex(`${ref.repoUrl}@${pkg.commit}`).slice(0, 24));
-  await materialize(gitDir, pkg.commit!, repoDir);
-
-  const shortName = packageShortName(ref);
-  if (ref.virtualPath && isVirtualFile(ref.virtualPath)) {
-    // Single-file virtual package (req-mf-008): rebuilt as a minimal package.
-    const base = path.posix.basename(ref.virtualPath);
-    const sub = base.endsWith('.agent.md')
-      ? 'agents'
-      : base.endsWith('.prompt.md')
-        ? 'prompts'
-        : 'instructions';
-    const synthetic = path.join(opts.workDir, `${sha256Hex(`${identity}@${pkg.commit}`).slice(0, 24)}-file`);
-    await mkdir(path.join(synthetic, '.apm', sub), { recursive: true });
-    await copyFile(
-      path.join(repoDir, ...ref.virtualPath.split('/')),
-      path.join(synthetic, '.apm', sub, base),
-    );
-    pkg.dir = synthetic;
-    pkg.content = await readPackage(synthetic, base.replace(/\.(agent|prompt|instructions)\.md$/, ''));
-    // With no manifest, the description of the file (front matter) describes the package.
-    if (!pkg.content.description) {
-      const text = await readFile(path.join(synthetic, '.apm', sub, base), 'utf8');
-      const description = splitFrontmatter(text, base).frontmatter?.description;
-      if (typeof description === 'string' && description.trim())
-        pkg.content.description = description.trim().slice(0, 1024);
-    }
-  } else {
-    pkg.dir = ref.virtualPath ? path.join(repoDir, ...ref.virtualPath.split('/')) : repoDir;
-    pkg.content = await readPackage(pkg.dir, shortName);
-  }
+  const read = await readAtCommit(ref, pkg.commit!, gitDir, opts.workDir);
+  pkg.dir = read.dir;
+  pkg.content = read.content;
   return pkg as ResolvedPackage;
+}
+
+/** Reads a package at a commit of its repository, from the local copy of the repository. */
+async function readAtCommit(
+  ref: DepRef,
+  commit: string,
+  gitDir: string,
+  workDir: string,
+): Promise<{ dir: string; content: PackageContent }> {
+  const repoDir = path.join(workDir, sha256Hex(`${ref.repoUrl}@${commit}`).slice(0, 24));
+  await materialize(gitDir, commit, repoDir);
+
+  if (!ref.virtualPath || !isVirtualFile(ref.virtualPath)) {
+    const dir = ref.virtualPath ? path.join(repoDir, ...ref.virtualPath.split('/')) : repoDir;
+    return { dir, content: await readPackage(dir, packageShortName(ref)) };
+  }
+  // Single-file virtual package (req-mf-008): rebuilt as a minimal package.
+  const base = path.posix.basename(ref.virtualPath);
+  const sub = base.endsWith('.agent.md')
+    ? 'agents'
+    : base.endsWith('.prompt.md')
+      ? 'prompts'
+      : 'instructions';
+  const dir = path.join(workDir, `${sha256Hex(`${depIdentity(ref)}@${commit}`).slice(0, 24)}-file`);
+  await mkdir(path.join(dir, '.apm', sub), { recursive: true });
+  await copyFile(path.join(repoDir, ...ref.virtualPath.split('/')), path.join(dir, '.apm', sub, base));
+  const content = await readPackage(dir, base.replace(/\.(agent|prompt|instructions)\.md$/, ''));
+  // With no manifest, the description of the file (front matter) describes the package.
+  if (!content.description) {
+    const text = await readFile(path.join(dir, '.apm', sub, base), 'utf8');
+    const description = splitFrontmatter(text, base).frontmatter?.description;
+    if (typeof description === 'string' && description.trim())
+      content.description = description.trim().slice(0, 1024);
+  }
+  return { dir, content };
+}
+
+/**
+ * The content of a package at an earlier commit, to compare an update with the version installed.
+ * Undefined when it can no longer be read (rewritten history, a folder that was renamed).
+ */
+export async function readEarlierVersion(
+  ref: DepRef,
+  commit: string,
+  opts: { git: GitOptions; workDir: string },
+): Promise<PackageContent | undefined> {
+  if (ref.kind !== 'git') return undefined;
+  try {
+    const gitDir = await ensureMirror(repoLocation(ref, opts.git), opts.git, false);
+    if (!(await hasCommit(gitDir, commit)) && !(await fetchCommit(gitDir, commit))) return undefined;
+    return (await readAtCommit(ref, commit, gitDir, opts.workDir)).content;
+  } catch {
+    return undefined;
+  }
 }
 
 function lockSatisfies(lock: LockEntry, ranges: Set<string> | undefined): boolean {

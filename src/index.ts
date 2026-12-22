@@ -12,6 +12,8 @@ export * from './deploy.js';
 export * from './scan.js';
 export * from './resolver.js';
 export * from './project.js';
+export * from './changes.js';
+export * from './skills.js';
 export * from './config.js';
 export * from './marketplace.js';
 export * from './registry.js';
