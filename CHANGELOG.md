@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
 - `listSkills(ctx)`: the skills in the folders of each tool, installed by Agenteca or written by the user, with the tools that read each copy. `skillFolders(target, scope)` gives these folders, including the ones a tool also reads according to its documentation (Cursor and OpenCode read `.claude/skills/`; checked on 22 December 2026).
