@@ -511,6 +511,55 @@ export function commandSkillBytes(p: TextPrimitive): Buffer {
 }
 
 /**
+ * An agent as a skill, for a target without agents (DeepSeek Harness, TRAE): its instructions become
+ * those of a skill of the same name, which the assistant uses when a request calls for it. The same
+ * bytes for every target, in English whatever the language of ahub, so that a copy is shared and
+ * its hash is the same on every computer.
+ */
+export function agentSkillBytes(a: TextPrimitive): Buffer {
+  const description =
+    typeof a.frontmatter?.description === 'string' ? a.frontmatter.description : `Agent ${a.name}`;
+  const intro = `Use this skill as the agent "${a.name}": follow the instructions below.`;
+  return text(withFrontmatter({ name: a.name, description }, `${intro}\n\n${a.body.replace(/^\s+/, '')}`));
+}
+
+/**
+ * Agents converted to skills, for a target that has no agents. A name that is not valid for a
+ * skill, or already taken by a skill or a command of the package, is reported and skipped.
+ */
+export function agentsAsSkills(
+  content: PackageContent,
+  target: Target,
+  dir: string,
+): { files: FileOp[]; diagnostics: Diagnostic[] } {
+  const files: FileOp[] = [];
+  const diagnostics: Diagnostic[] = [];
+  for (const a of content.agents) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.name)) {
+      diagnostics.push({
+        code: 'AGENT_NAME_UNSUPPORTED',
+        message: t('agent "{0}" → {1}: name is not valid for a skill, skipped', [a.name, target]),
+        path: a.sourcePath,
+      });
+      continue;
+    }
+    if (content.skills.some((s) => s.name === a.name) || content.prompts.some((p) => p.name === a.name)) {
+      diagnostics.push({
+        code: 'AGENT_SHADOWED',
+        message: t(
+          'agent "{0}" → {1}: a skill or a command with the same name already exists, agent skipped',
+          [a.name, target],
+        ),
+        path: a.sourcePath,
+      });
+      continue;
+    }
+    files.push({ path: `${dir}/${a.name}/SKILL.md`, bytes: agentSkillBytes(a), primitive: 'agent', target });
+  }
+  return { files, diagnostics };
+}
+
+/**
  * Commands converted to skills, for a target that has no commands of its own. A name that is not
  * valid for a skill, or already taken by a skill of the package, is reported and skipped.
  */

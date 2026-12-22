@@ -1,11 +1,11 @@
 import { withFrontmatter } from '../yaml.js';
 import {
+  agentsAsSkills,
   applyToGlobs,
   claudeFormHookEntries,
   deployableMcp,
   emptyResult,
   literalVarsDiagnostics,
-  notDeployed,
   selectedSkills,
   skillFiles,
   text,
@@ -18,8 +18,8 @@ import { t } from '../i18n.js';
  * TRAE (ByteDance). Paths checked in the official documentation (19 December 2026): skills
  * `.trae/skills/`, commands `.trae/commands/*.md`, project rules `.trae/rules/*.md` (`alwaysApply`,
  * `globs`), user rules `~/.trae/user_rules/`, hooks in `.trae/hooks.json` (`version: 1`), project MCP
- * servers under `mcpServers` in `.trae/mcp.json`. TRAE creates agents only in its interface and keeps
- * user MCP servers in its own settings.
+ * servers under `mcpServers` in `.trae/mcp.json`. TRAE creates agents only in its interface (they are
+ * deployed as skills) and keeps user MCP servers in its own settings.
  */
 export const traeAdapter: Adapter = (content, ctx) => {
   const r = emptyResult();
@@ -27,17 +27,10 @@ export const traeAdapter: Adapter = (content, ctx) => {
   const base = '.trae';
   r.files.push(...skillFiles(selectedSkills(content, ctx), `${base}/skills`, 'trae'));
 
-  for (const a of content.agents) {
-    r.diagnostics.push(
-      notDeployed(
-        'AGENT_TARGET_UNSUPPORTED',
-        'agent',
-        a,
-        'trae',
-        t('{0} creates agents only in its interface', ['TRAE']),
-      ),
-    );
-  }
+  // TRAE creates agents only in its interface: they reach it as skills.
+  const agents = agentsAsSkills(content, 'trae', `${base}/skills`);
+  r.files.push(...agents.files);
+  r.diagnostics.push(...agents.diagnostics);
 
   for (const p of content.prompts) {
     const out: Record<string, unknown> = { name: p.name };

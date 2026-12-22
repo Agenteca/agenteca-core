@@ -500,17 +500,20 @@ describe('cycle de vie complet', () => {
   });
 
   it('tells which tools a package installs something for, and warns when it installs nothing', async () => {
+    // A hook alone: DeepSeek Harness reads only skills (agents and commands reach it as skills).
     const repo = await gitRepo({
-      'apm.yml': 'name: only-agent\nversion: 1.0.0\n',
-      '.apm/agents/reviewer.agent.md': '---\ndescription: Reviews.\n---\n\nReview the code.\n',
+      'apm.yml': 'name: only-hook\nversion: 1.0.0\n',
+      '.apm/hooks/notify.json': JSON.stringify({
+        hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }] },
+      }),
     });
-    const ctx = await testContext({ 'github.com/acme/only-agent': repo.dir });
-    const info = await inspectPackage(ctx, 'acme/only-agent');
+    const ctx = await testContext({ 'github.com/acme/only-hook': repo.dir });
+    const info = await inspectPackage(ctx, 'acme/only-hook');
     expect(info.summary.deployableTargets).toContain('claude');
     expect(info.summary.deployableTargets).not.toContain('deepseek');
 
     const prepared = await prepareInstall(ctx, {
-      add: [dep('acme/only-agent')],
+      add: [dep('acme/only-hook')],
       targets: ['deepseek'],
       initName: 'p',
     });

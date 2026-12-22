@@ -541,6 +541,7 @@ describe('adaptateur Kimi Code', () => {
     expect(deployed).toEqual([
       '.agents/skills/hello-skill/SKILL.md',
       '.agents/skills/hello-skill/references/notes.md',
+      '.agents/skills/summarize/SKILL.md',
       '.kimi-code/agents/reviewer.md',
       '.kimi-code/mcp.json',
     ]);
@@ -555,7 +556,6 @@ describe('adaptateur Kimi Code', () => {
     });
     expect(res.diagnostics.map((d) => d.code)).toEqual([
       'AGENT_CAPABILITY_NOT_PRESERVED',
-      'COMMAND_TARGET_UNSUPPORTED',
       'INSTRUCTION_TARGET_UNSUPPORTED',
       'HOOK_PROJECT_SCOPE_UNSUPPORTED',
       'MCP_VARIABLES_NOT_EXPANDED',
@@ -595,6 +595,7 @@ describe('adaptateur TRAE', () => {
       '.trae/rules/style.md',
       '.trae/skills/hello-skill/SKILL.md',
       '.trae/skills/hello-skill/references/notes.md',
+      '.trae/skills/reviewer/SKILL.md',
     ]);
     expect(splitFrontmatter(snapshot['.trae/rules/style.md']!, 'r').frontmatter).toEqual({
       description: 'Style de code.',
@@ -612,11 +613,7 @@ describe('adaptateur TRAE', () => {
         Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
       },
     });
-    expect(res.diagnostics.map((d) => d.code)).toEqual([
-      'AGENT_TARGET_UNSUPPORTED',
-      'MCP_VARIABLES_NOT_EXPANDED',
-      'MCP_PROJECT_SWITCH',
-    ]);
+    expect(res.diagnostics.map((d) => d.code)).toEqual(['MCP_VARIABLES_NOT_EXPANDED', 'MCP_PROJECT_SWITCH']);
     expect(after).toEqual([]);
   });
 
@@ -909,15 +906,19 @@ describe('adaptateur Mistral Vibe', () => {
 });
 
 describe('adaptateur DeepSeek Harness', () => {
-  it('deploys only the skills and reports the rest', async () => {
-    const { deployed, after, res } = await deployAndRemove('deepseek');
+  it('deploys the skills, the agents and commands as skills, and reports the rest', async () => {
+    const { deployed, snapshot, after, res } = await deployAndRemove('deepseek');
     expect(deployed).toEqual([
       '.agents/skills/hello-skill/SKILL.md',
       '.agents/skills/hello-skill/references/notes.md',
+      '.agents/skills/reviewer/SKILL.md',
+      '.agents/skills/summarize/SKILL.md',
     ]);
+    const agent = splitFrontmatter(snapshot['.agents/skills/reviewer/SKILL.md']!, 'a');
+    expect(agent.frontmatter).toEqual({ name: 'reviewer', description: 'Relit le code.' });
+    expect(agent.body).toContain('Use this skill as the agent "reviewer"');
+    expect(agent.body).toContain('Tu relis le code avec soin.');
     expect(res.diagnostics.map((d) => d.code)).toEqual([
-      'AGENT_TARGET_UNSUPPORTED',
-      'COMMAND_TARGET_UNSUPPORTED',
       'INSTRUCTION_TARGET_UNSUPPORTED',
       'HOOK_TARGET_UNSUPPORTED',
       'MCP_TARGET_UNSUPPORTED',

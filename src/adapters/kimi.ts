@@ -1,4 +1,5 @@
 import {
+  commandsAsSkills,
   deployableMcp,
   emptyResult,
   literalVarsDiagnostics,
@@ -16,7 +17,8 @@ import { t } from '../i18n.js';
  * in `.agents/skills/` (read by Kimi Code) or `.kimi-code/skills/`, agents `.kimi-code/agents/*.md`,
  * MCP servers under `mcpServers` in `.kimi-code/mcp.json`, hooks only in the user configuration
  * (`[[hooks]]` of `~/.kimi-code/config.toml`). In user scope, `~/.kimi-code/`. Kimi Code has no
- * folder for custom commands and reads no per-file instructions (only AGENTS.md).
+ * folder for custom commands (they are deployed as skills) and reads no per-file instructions (only
+ * AGENTS.md).
  */
 export const kimiAdapter: Adapter = (content, ctx) => {
   const r = emptyResult();
@@ -30,17 +32,10 @@ export const kimiAdapter: Adapter = (content, ctx) => {
     r.files.push(file);
     r.diagnostics.push(...diagnostics);
   }
-  for (const p of content.prompts) {
-    r.diagnostics.push(
-      notDeployed(
-        'COMMAND_TARGET_UNSUPPORTED',
-        'command',
-        p,
-        'kimi',
-        t('{0} has no folder for custom commands', ['Kimi Code']),
-      ),
-    );
-  }
+  // No folder for custom commands: they reach it as skills.
+  const commands = commandsAsSkills(content, 'kimi', skillsDir);
+  r.files.push(...commands.files);
+  r.diagnostics.push(...commands.diagnostics);
   for (const i of content.instructions) {
     r.diagnostics.push(
       notDeployed(

@@ -7,6 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ### Added
 
+- Agents and commands reach the tools that have none, as skills: agents for DeepSeek Harness and TRAE, commands for DeepSeek Harness and Kimi Code. A skill of the same name says to follow the agent's or the command's instructions, with the same bytes for every tool and every language, so that one copy is shared. A name not valid for a skill, or taken, is reported and skipped. The audit of the catalog on 21/12 found 27 packages that installed nothing in one of these tools.
 - `deployableTargets(content)` and `summary.deployableTargets` of an inspection: the tools for which installing a package writes something. An audit of the 133 packages of the catalog on 21/12 found 27 listed for tools where they install nothing (agents for DeepSeek Harness or TRAE, a package whose only hook runs one of its scripts).
 - Warning `PACKAGE_NOTHING_TO_INSTALL` when a package added or updated writes nothing for the chosen tools.
 - Each executable item of an installation (`ExecutableNotice`) gives the package that brings it (`package`) and whether the same version of that package already deployed it for that tool (`alreadyInstalled`): it was accepted at an earlier installation.
