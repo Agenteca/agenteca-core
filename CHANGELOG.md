@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 
 - `title` on the entries of a catalog: what the package does in a few words, in the language of ahub, when an Agenteca server gives it.
