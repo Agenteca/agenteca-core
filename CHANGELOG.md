@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- `title` on the entries of a catalog: what the package does in a few words, in the language of ahub, when an Agenteca server gives it.
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

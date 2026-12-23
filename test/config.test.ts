@@ -128,6 +128,7 @@ describe('Agenteca server registries', () => {
               id: 3,
               name: 'demo',
               source: 'acme/demo',
+              title: fr ? 'Relire du code' : ' ',
               description: fr ? 'Relecture de code' : 'Code review',
               ...(fr ? { descriptionLanguage: 'fr' } : { descriptionLanguage: null }),
             },
@@ -141,6 +142,7 @@ describe('Agenteca server registries', () => {
     try {
       setLocale('fr');
       expect((await loadCatalog(reg, reqCtx)).catalog.entries[0]).toMatchObject({
+        title: 'Relire du code',
         description: 'Relecture de code',
         descriptionLanguage: 'fr',
       });
@@ -148,6 +150,7 @@ describe('Agenteca server registries', () => {
       const en = (await loadCatalog(reg, reqCtx)).catalog.entries[0]!;
       expect(en.description).toBe('Code review');
       expect(en.descriptionLanguage).toBeUndefined();
+      expect(en.title).toBeUndefined();
     } finally {
       setLocale(before);
     }

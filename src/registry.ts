@@ -134,6 +134,7 @@ export async function loadCatalog(
     for (const it of body.items ?? []) {
       if (typeof it.name !== 'string' || typeof it.source !== 'string') continue;
       const e: CatalogEntry = { name: it.name, source: it.source };
+      if (typeof it.title === 'string' && it.title.trim()) e.title = it.title.trim();
       if (typeof it.description === 'string') e.description = it.description;
       if (
         typeof it.descriptionLanguage === 'string' &&

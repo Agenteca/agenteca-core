@@ -5,6 +5,11 @@ import { t } from './i18n.js';
 /** Normalised catalog entry, independent of the marketplace format. */
 export interface CatalogEntry {
   name: string;
+  /**
+   * What the package does in a few words ("Create and edit Word documents"), in the language of ahub
+   * when the catalog has it, else in English (Agenteca servers). `name` stays the one to install.
+   */
+  title?: string;
   description?: string;
   /**
    * Language of `description` when the catalog translated it into the language of ahub (Agenteca
