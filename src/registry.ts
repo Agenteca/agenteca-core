@@ -107,29 +107,48 @@ export async function loadCatalog(
       await rm(work, { recursive: true, force: true });
     }
   }
-  // Agenteca server: REST API described by the OpenAPI document of agenteca-server.
+  const q = query.trim().slice(0, 200);
+  return {
+    catalog: { name: reg.name, entries: await servedEntries(reg, ctx, q ? { q } : {}) },
+    diagnostics: [],
+  };
+}
+
+const baseOf = (reg: RegistryConfig): string => reg.url.replace(/\/+$/, '');
+
+/** One answer of the REST API of an Agenteca server, described by the OpenAPI document of agenteca-server. */
+async function served(reg: RegistryConfig, ctx: RegistryContext, pathAndQuery: string): Promise<Response> {
   const doFetch = ctx.fetch ?? fetch;
+  try {
+    return await doFetch(`${baseOf(reg)}${pathAndQuery}`, { headers: { accept: 'application/json' } });
+  } catch (e) {
+    throw new AhubError(
+      'REGISTRY_FAILED',
+      t('registry "{0}" unreachable: {1}', [reg.name, e instanceof Error ? e.message : String(e)]),
+    );
+  }
+}
+
+const refused = (reg: RegistryConfig, res: Response): AhubError =>
+  new AhubError('REGISTRY_FAILED', t('registry "{0}": HTTP response {1}', [reg.name, res.status]));
+
+/** Packages of an Agenteca server: all of them, those that answer a query, or those of a pack. */
+async function servedEntries(
+  reg: RegistryConfig,
+  ctx: RegistryContext,
+  filter: { q?: string; collection?: string },
+): Promise<CatalogEntry[]> {
   const entries: CatalogEntry[] = [];
-  const base = reg.url.replace(/\/+$/, '');
   // The descriptions in the language of ahub (AHUB_LANG, set by the extensions and the app), when
   // the catalog has translated them.
   const locale = getLocale();
-  const lang = locale === 'en' ? '' : `&lang=${locale}`;
-  const q = query.trim() ? `&q=${encodeURIComponent(query.trim().slice(0, 200))}` : '';
+  const more = [
+    ...(locale === 'en' ? [] : [`&lang=${locale}`]),
+    ...Object.entries(filter).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`),
+  ].join('');
   for (let page = 1; page <= 50; page++) {
-    let res: Response;
-    try {
-      res = await doFetch(`${base}/api/v1/packages?page=${page}&pageSize=100${lang}${q}`, {
-        headers: { accept: 'application/json' },
-      });
-    } catch (e) {
-      throw new AhubError(
-        'REGISTRY_FAILED',
-        t('registry "{0}" unreachable: {1}', [reg.name, e instanceof Error ? e.message : String(e)]),
-      );
-    }
-    if (!res.ok)
-      throw new AhubError('REGISTRY_FAILED', t('registry "{0}": HTTP response {1}', [reg.name, res.status]));
+    const res = await served(reg, ctx, `/api/v1/packages?page=${page}&pageSize=100${more}`);
+    if (!res.ok) throw refused(reg, res);
     const body = (await res.json()) as { items?: Array<Record<string, unknown>>; total?: number };
     for (const it of body.items ?? []) {
       if (typeof it.name !== 'string' || typeof it.source !== 'string') continue;
@@ -151,7 +170,7 @@ export async function loadCatalog(
       if (typeof it.installs === 'number' && Number.isInteger(it.installs) && it.installs > 0)
         e.installs = it.installs;
       if (typeof it.id === 'number' && Number.isInteger(it.id) && it.id > 0)
-        e.apiUrl = `${base}/api/v1/packages/${it.id}`;
+        e.apiUrl = `${baseOf(reg)}/api/v1/packages/${it.id}`;
       const rating = it.rating as { average?: unknown; count?: unknown } | null | undefined;
       if (
         rating &&
@@ -166,7 +185,62 @@ export async function loadCatalog(
     }
     if (!body.items || body.items.length < 100) break;
   }
-  return { catalog: { name: reg.name, entries }, diagnostics: [] };
+  return entries;
+}
+
+/** A pack: a ready-made set of packages that an Agenteca catalog offers for a job. */
+export interface Pack {
+  /** Its short name, for example `marketing`: `ahub add pack:marketing` installs it. */
+  name: string;
+  title: string;
+  description?: string;
+  registry: string;
+  /** How many packages it holds. */
+  count: number;
+  /** Its page on the web site of the catalog. */
+  webUrl?: string;
+}
+
+/** Name of a pack, as an address and a command can hold it. */
+export const isPackName = (name: string): boolean => /^[a-z0-9][a-z0-9-]{0,62}$/.test(name);
+
+/** The packs of an Agenteca server, in the language of ahub; none for the other registries. */
+export async function loadPacks(reg: RegistryConfig, ctx: RegistryContext): Promise<Pack[]> {
+  if (reg.kind !== 'server') return [];
+  const res = await served(reg, ctx, '/api/v1/collections');
+  // A server without packs, or older than them.
+  if (res.status === 404) return [];
+  if (!res.ok) throw refused(reg, res);
+  const body = (await res.json()) as { items?: Array<Record<string, unknown>> };
+  const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  return (body.items ?? []).flatMap((it): Pack[] => {
+    const own = (it.translations as Record<string, Record<string, unknown>> | undefined)?.[getLocale()];
+    const title = text(own?.title) ?? text(it.title);
+    const description = text(own?.description) ?? text(it.description);
+    const count = it.packageCount;
+    if (typeof it.slug !== 'string' || !isPackName(it.slug) || !title) return [];
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return [];
+    return [
+      {
+        name: it.slug,
+        title,
+        ...(description ? { description } : {}),
+        registry: reg.name,
+        count,
+        ...(typeof it.webUrl === 'string' && /^https?:\/\//.test(it.webUrl) ? { webUrl: it.webUrl } : {}),
+      },
+    ];
+  });
+}
+
+/** The packages of a pack, in the order its catalog gives them. */
+export async function loadPack(
+  reg: RegistryConfig,
+  name: string,
+  ctx: RegistryContext,
+): Promise<RegistryEntry[]> {
+  const entries = await servedEntries(reg, ctx, { collection: name });
+  return entries.map((e) => ({ ...e, registry: reg.name }));
 }
 
 export function matchesQuery(entry: CatalogEntry, query: string): boolean {

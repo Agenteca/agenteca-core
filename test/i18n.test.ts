@@ -97,10 +97,10 @@ describe('translations', () => {
   });
 
   it('translates rule texts when they are shown, not when the module loads', () => {
-    expect(RULES[0]!.description).toMatch(/^Characters from the Unicode/);
+    expect(RULES[0]!.description).toMatch(/^Text that you cannot see/);
     setLocale('fr');
     const [finding] = scanFile({ path: 'a.md', bytes: Buffer.from(`x${String.fromCodePoint(0xe0041)}\n`) });
-    expect(finding!.message).toMatch(/^Caractères du bloc Unicode/);
+    expect(finding!.message).toMatch(/^Texte que vous ne voyez pas/);
   });
 
   it('reads the language from the environment', () => {

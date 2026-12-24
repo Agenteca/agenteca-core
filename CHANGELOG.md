@@ -5,6 +5,16 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- Packs: the ready-made sets of packages that an Agenteca catalog offers for a job. `loadPacks(registry, ctx)` lists them, in the language of ahub, and `loadPack(registry, name, ctx)` gives the packages of one, in its order.
+
+### Changed
+
+- What the security check finds is said in plain words, in the five languages: « Mentions places where passwords or access keys are kept » rather than « Reference to local secrets ». The rules, their identifiers and their severity do not change.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

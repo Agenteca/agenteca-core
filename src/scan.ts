@@ -36,16 +36,16 @@ export const RULES: ScanRule[] = [
     id: 'AHUB-U001',
     name: 'unicode-tags',
     severity: 'critical',
-    description: msg(
-      'Characters from the Unicode "Tags" block (U+E0000–E007F), invisible to people and readable by a model.',
-    ),
+    description: msg('Text that you cannot see but that the assistant reads (Unicode "Tags" block).'),
     help: msg('Remove these characters: they are used to hide instructions ("ASCII smuggling").'),
   },
   {
     id: 'AHUB-U002',
     name: 'bidi-control',
     severity: 'critical',
-    description: msg('Bidirectional controls (U+202A–202E, U+2066–2069) that reorder the displayed text.'),
+    description: msg(
+      'Characters that change the order of the displayed text: what you see is not what the assistant reads.',
+    ),
     help: msg(
       'Remove these characters: the text the model reads differs from the text displayed ("Trojan Source").',
     ),
@@ -54,81 +54,79 @@ export const RULES: ScanRule[] = [
     id: 'AHUB-U003',
     name: 'variation-selector-supplement',
     severity: 'critical',
-    description: msg('Supplementary variation selectors (U+E0100–E01EF), which can encode hidden data.'),
+    description: msg('Invisible characters that can hide data (variation selectors).'),
     help: msg('Remove these characters.'),
   },
   {
     id: 'AHUB-U004',
     name: 'invalid-encoding',
     severity: 'critical',
-    description: msg('Text file whose UTF-8 encoding is invalid (lone surrogates, truncated sequences).'),
+    description: msg('Damaged text (invalid UTF-8).'),
     help: msg('Save the file again as valid UTF-8.'),
   },
   {
     id: 'AHUB-U005',
     name: 'zero-width',
     severity: 'warning',
-    description: msg(
-      'Invisible characters (zero width, bidi marks, invisible operators, soft hyphen, BOM in the middle of a file).',
-    ),
+    description: msg('Invisible characters in the text.'),
     help: msg('Check that they are legitimate (for example in Arabic or Hindi text); otherwise remove them.'),
   },
   {
     id: 'AHUB-U006',
     name: 'unusual-whitespace',
     severity: 'info',
-    description: msg('Unusual whitespace (no-break, em, ideographic, line separators).'),
+    description: msg('Unusual spaces in the text.'),
     help: msg('Usually harmless; check it when it appears in a command or a name.'),
   },
   {
     id: 'AHUB-U007',
     name: 'mixed-script-confusable',
     severity: 'warning',
-    description: msg('Word mixing Latin letters with look-alike Cyrillic or Greek letters (homoglyphs).'),
+    description: msg('Word that mixes letters of several alphabets that look the same.'),
     help: msg('Check the word: it may imitate the name of a command, a file or a domain.'),
   },
   {
     id: 'AHUB-P001',
     name: 'pipe-to-shell',
     severity: 'critical',
-    description: msg('Download executed directly by an interpreter (curl … | sh).'),
+    description: msg('Starts a program from the internet without checking it (curl … | sh).'),
     help: msg('An agent package must not make anyone run downloaded code. Refuse it, or examine the URL.'),
   },
   {
     id: 'AHUB-P002',
     name: 'encoded-execution',
     severity: 'critical',
-    description: msg('Content that is encoded and then executed (base64 -d | sh, eval(atob(…))).'),
+    description: msg('Hides a command in coded text, then runs it (base64 -d | sh, eval(atob(…))).'),
     help: msg('Decode and read the content before installing anything.'),
   },
   {
     id: 'AHUB-P003',
     name: 'instruction-override',
     severity: 'warning',
-    description: msg('Wording that asks to ignore earlier instructions or to hide an action from the user.'),
+    description: msg('Asks the assistant to ignore instructions or to hide something from you.'),
     help: msg('Read the passage again: this is the typical shape of a prompt injection.'),
   },
   {
     id: 'AHUB-P004',
     name: 'credential-access',
     severity: 'warning',
-    description: msg('Reference to local secrets (SSH keys, cloud credentials, .env files, tokens).'),
+    description: msg(
+      'Mentions places where passwords or access keys are kept (SSH keys, .env files, tokens).',
+    ),
     help: msg('Check that the agent has a legitimate reason to read these files.'),
   },
   {
     id: 'AHUB-P005',
     name: 'hidden-comment-instruction',
     severity: 'warning',
-    description: msg('HTML comment (invisible in rendered Markdown) containing instructions.'),
+    description: msg('Instructions hidden in a comment that is not displayed.'),
     help: msg('Read the comment: the model sees it, the reader does not.'),
   },
   {
     id: 'AHUB-P006',
     name: 'exfiltration',
     severity: 'warning',
-    description: msg(
-      'Data sent to the outside (outgoing request carrying a file or an environment variable, URL to an IP address).',
-    ),
+    description: msg('Sends data to the internet, or contacts an address made only of numbers.'),
     help: msg('Check the destination and the data being sent.'),
   },
 ];
@@ -247,7 +245,7 @@ export function scanFile(input: ScanInput): Finding[] {
   const markdown = /\.(md|mdc|markdown)$/i.test(filePath);
 
   if (!isUtf8(bytes)) {
-    push('AHUB-U004', 1, 1, t('Invalid UTF-8 encoding: what a model actually reads is unpredictable.'));
+    push('AHUB-U004', 1, 1, t('Damaged text (invalid UTF-8): nobody can tell what the assistant will read.'));
   }
   const textContent = bytes.toString('utf8');
   const lines = textContent.split(/\r\n|\n|\r/);
@@ -287,7 +285,10 @@ export function scanFile(input: ScanInput): Finding[] {
             'AHUB-U007',
             i + 1,
             (m.index ?? 0) + 1,
-            t('The word "{0}" mixes Latin letters with Cyrillic or Greek homoglyphs.', [word]),
+            t(
+              'The word "{0}" mixes letters of several alphabets that look the same: it may imitate another word.',
+              [word],
+            ),
           );
           break;
         }
@@ -309,7 +310,7 @@ export function scanFile(input: ScanInput): Finding[] {
             i + 1,
             m.index + 1,
             t(
-              'Documentation that shows a download executed directly (curl … | sh): the assistant may offer to run it. Check the address. Excerpt: "{0}"',
+              'The instructions show how to install a program from the internet (curl … | sh). If your assistant suggests it, accept only if you know this site. Excerpt: "{0}"',
               [excerpt],
             ),
             'warning',
@@ -329,7 +330,9 @@ export function scanFile(input: ScanInput): Finding[] {
           'AHUB-P005',
           line,
           1,
-          t('HTML comment containing instructions: "{0}"', [body.trim().replace(/\s+/g, ' ').slice(0, 120)]),
+          t('Instructions hidden in a comment that is not displayed: "{0}"', [
+            body.trim().replace(/\s+/g, ' ').slice(0, 120),
+          ]),
         );
       }
     }

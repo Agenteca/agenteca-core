@@ -10,6 +10,8 @@ import {
   isDefaultRegistryUrl,
   loadCatalog,
   loadConfig,
+  loadPack,
+  loadPacks,
   saveConfig,
   setLocale,
 } from '../src/index.js';
@@ -114,6 +116,49 @@ describe('Agenteca server registries', () => {
       },
       { name: 'bad', source: 'acme/bad' },
     ]);
+  });
+
+  it('reads the packs of an Agenteca server, and the packages of one', async () => {
+    const urls: string[] = [];
+    let status = 200;
+    const fakeFetch = (async (url: string) => {
+      urls.push(url);
+      if (url.endsWith('/collections'))
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                slug: 'writing',
+                title: 'Writing',
+                description: ' ',
+                packageCount: 2,
+                webUrl: 'javascript:1',
+              },
+              { slug: 'UPPER', title: 'No', packageCount: 2 },
+              { slug: 'empty', title: 'No', packageCount: 0 },
+            ],
+          }),
+          { status },
+        );
+      return new Response(JSON.stringify({ items: [{ id: 3, name: 'demo', source: 'acme/demo' }] }));
+    }) as unknown as typeof fetch;
+    const reg = { name: 'agenteca', url: 'https://agenteca.example/', kind: 'server' as const };
+    const ctx = { git: { cacheDir: os.tmpdir() }, home: os.tmpdir(), cwd: os.tmpdir(), fetch: fakeFetch };
+    expect(await loadPacks(reg, ctx)).toEqual([
+      { name: 'writing', title: 'Writing', registry: 'agenteca', count: 2 },
+    ]);
+    expect(await loadPack(reg, 'writing', ctx)).toEqual([
+      expect.objectContaining({ name: 'demo', registry: 'agenteca' }),
+    ]);
+    expect(urls.at(-1)).toBe(
+      'https://agenteca.example/api/v1/packages?page=1&pageSize=100&collection=writing',
+    );
+    // An older server has none; a folder or a repository neither.
+    status = 404;
+    expect(await loadPacks(reg, ctx)).toEqual([]);
+    expect(await loadPacks({ name: 'x', url: './x', kind: 'path' }, ctx)).toEqual([]);
+    status = 500;
+    await expect(loadPacks(reg, ctx)).rejects.toMatchObject({ code: 'REGISTRY_FAILED' });
   });
 
   it('asks an Agenteca server for the descriptions in the language of ahub', async () => {
