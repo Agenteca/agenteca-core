@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- `PreparedInstall.appliesTo`: the tools a change is for, those of the packages it names, brings, updates or removes. `targets` stays the tools of the project, which may have others.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

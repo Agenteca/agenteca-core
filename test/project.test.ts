@@ -444,6 +444,8 @@ describe('cycle de vie complet', () => {
     // Adding b for Claude Code alone leaves a, installed for both tools, untouched.
     const addB = await install(ctx, { add: [dep('acme/b')], targets: ['claude'] });
     expect(actions(addB.prepared)).toEqual(['create .claude/skills/b/SKILL.md']);
+    // The plan is for Claude Code alone, in a project that has two tools.
+    expect(addB.prepared).toMatchObject({ targets: ['claude', 'cursor'], appliesTo: ['claude'] });
     expect(await manifest()).toEqual({
       targets: ['claude', 'cursor'],
       apm: ['acme/a', { git: 'acme/b', targets: ['claude'] }],
@@ -453,11 +455,14 @@ describe('cycle de vie complet', () => {
     // The manifest describes the installation: a replay changes nothing.
     const replay = await prepareInstall(ctx, { frozen: true });
     expect(actions(replay)).toEqual([]);
+    // Nothing changes and no package is named: the tools of the project.
+    expect(replay.appliesTo).toEqual(['claude', 'cursor']);
     await discardInstall(replay);
 
     // A tool new to the project: a and b keep theirs, through a restriction of their own.
     const addC = await install(ctx, { add: [dep('acme/c')], targets: ['codex'] });
     expect(actions(addC.prepared)).toEqual(['create .agents/skills/c/SKILL.md']);
+    expect(addC.prepared.appliesTo).toEqual(['codex']);
     expect(await manifest()).toEqual({
       targets: ['claude', 'cursor', 'codex'],
       apm: [
@@ -470,11 +475,14 @@ describe('cycle de vie complet', () => {
     // update <name> --tool changes the tools of that package only.
     const updA = await install(ctx, { update: ['a'], targets: ['claude'] });
     expect(actions(updA.prepared)).toEqual(['remove .agents/skills/a/SKILL.md']);
+    expect(updA.prepared.appliesTo).toEqual(['claude']);
     expect(await installedTargets()).toEqual({ a: ['claude'], b: ['claude'], c: ['codex'] });
 
     // --tool on a removal changes nothing for the packages that stay.
     const rmB = await install(ctx, { remove: ['b'], targets: ['cursor'] });
     expect(actions(rmB.prepared)).toEqual(['remove .claude/skills/b/SKILL.md']);
+    // A removal is for the tools that had the package.
+    expect(rmB.prepared.appliesTo).toEqual(['claude']);
     expect(await installedTargets()).toEqual({ a: ['claude'], c: ['codex'] });
 
     // install --tool, with no package named, sets the tools of every package and of the project.

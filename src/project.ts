@@ -148,7 +148,13 @@ export interface PackageReport {
 
 export interface PreparedInstall {
   ctx: ProjectContext;
+  /** The tools of the project, after the change. */
   targets: Target[];
+  /**
+   * The tools this change is for: those of the packages it names, brings, updates or removes. The
+   * project may have others, which keep what they have.
+   */
+  appliesTo: Target[];
   packages: PackageReport[];
   removedPackages: string[];
   plan: DeployPlan;
@@ -540,10 +546,20 @@ export async function prepareInstall(
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
     const manifestText = manifestFile.toString();
+    const namedIds = new Set([...refresh, ...gifts.keys()]);
+    const concerned = new Set<string>(
+      namedIds.size > 0
+        ? reports.filter((r) => namedIds.has(r.identity)).flatMap((r) => gifts.get(r.identity) ?? r.targets)
+        : [
+            ...reports.filter((r) => r.change !== 'unchanged').flatMap((r) => r.targets),
+            ...removedPackages.flatMap((id) => locked.get(id)?.['x-ahub']?.targets ?? []),
+          ],
+    );
 
     return {
       ctx,
       targets,
+      appliesTo: concerned.size > 0 ? SUPPORTED_TARGETS.filter((x) => concerned.has(x)) : targets,
       packages: reports,
       removedPackages,
       plan: prepared.plan,
