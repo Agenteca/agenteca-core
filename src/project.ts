@@ -704,7 +704,10 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       for (const m of record.merged) {
         if (m.kind !== 'mcp') continue;
         for (const e of m.entries) {
-          const server = e.keyPath[e.keyPath.length - 1]!;
+          if (e.type === 'ensure') continue; // `$schema` of a new file, not a server
+          // An entry of a list (Mistral Vibe) holds its name; the others are filed under it.
+          const server =
+            e.type === 'append' ? (e.value as { name: string }).name : e.keyPath[e.keyPath.length - 1]!;
           mcpNames.add(server);
           (mcpByTarget[m.target] ??= new Set()).add(server);
         }

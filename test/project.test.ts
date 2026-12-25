@@ -573,6 +573,58 @@ describe('cycle de vie complet', () => {
     expect(await listTree(ctx.home)).toEqual(['.apm/apm.lock.yaml', '.apm/apm.yml']);
   });
 
+  it('takes away the files it created, replayed or shared, and lists the servers only', async () => {
+    const server = (name: string) => ({
+      'plugin.json': JSON.stringify({ name, version: '1.0.0' }),
+      '.mcp.json': JSON.stringify({ mcpServers: { [name]: { url: `https://${name}.example/mcp` } } }),
+    });
+    const one = await gitRepo(server('one'), 'v1.0.0');
+    const two = await gitRepo(server('two'), 'v1.0.0');
+    const ctx = await testContext({ 'github.com/acme/one': one.dir, 'github.com/acme/two': two.dir });
+    const configs = async () => (await listTree(ctx.root)).filter((f) => !f.startsWith('apm.'));
+    await install(ctx, { add: [dep('acme/one')], targets: ['opencode', 'mistral'], initName: 'demo' });
+    const lock = await readFile(ctx.lockPath, 'utf8');
+    expect(await configs()).toEqual(['.vibe/config.toml', 'opencode.json']);
+    expect(parseYamlSafe(lock, 'apm.lock.yaml')).toMatchObject({
+      mcp_servers: ['one'],
+      mcp_target_servers: { opencode: ['one'], mistral: ['one'] },
+    });
+
+    // Replaying it changes nothing, the lockfile included.
+    await install(ctx, {});
+    expect(await readFile(ctx.lockPath, 'utf8')).toBe(lock);
+
+    // The file goes with the last package that uses it, whoever created it.
+    await install(ctx, { add: [dep('acme/two')] });
+    await install(ctx, { remove: ['one'] });
+    expect(JSON.parse(await readFile(path.join(ctx.root, 'opencode.json'), 'utf8'))).toEqual({
+      $schema: 'https://opencode.ai/config.json',
+      mcp: { servers: { two: { type: 'remote', url: 'https://two.example/mcp' } } },
+    });
+    await install(ctx, { remove: ['two'] });
+    expect(await configs()).toEqual([]);
+
+    // A file that was there stays, as it was.
+    const mine = '{\n  "$schema": "https://opencode.ai/config.json"\n}\n';
+    await writeFile(path.join(ctx.root, 'opencode.json'), mine);
+    await install(ctx, { add: [dep('acme/one')] });
+    await install(ctx, {});
+    await install(ctx, { remove: ['one'] });
+    expect(await readFile(path.join(ctx.root, 'opencode.json'), 'utf8')).toBe(mine);
+  });
+
+  it('takes away an opencode.json whose record an earlier version lost', async () => {
+    const repo = await gitRepo(demoPackage('1.0.0'), 'v1.0.0');
+    const ctx = await testContext({ [ID]: repo.dir });
+    await install(ctx, { add: [dep('acme/demo-pack')], targets: ['opencode'], initName: 'demo' });
+    const lock = await readFile(ctx.lockPath, 'utf8');
+    const lost = lock.replaceAll(/ +- type: ensure\n +keyPath:\n +- \$schema\n +value: .*\n/g, '');
+    expect(lost).not.toBe(lock);
+    await writeFile(ctx.lockPath, lost);
+    await install(ctx, { remove: ['demo-pack'] });
+    expect(existsSync(path.join(ctx.root, 'opencode.json'))).toBe(false);
+  });
+
   it('describes a single-file package with the front matter of its file', async () => {
     const repo = await gitRepo({
       'agents/planner.agent.md': '---\ndescription: Plans a change before it is made.\n---\nPlan first.\n',

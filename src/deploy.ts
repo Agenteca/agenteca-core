@@ -116,6 +116,9 @@ async function readIfExists(file: string): Promise<Buffer | undefined> {
   }
 }
 
+const sameKey = (a: MergedEntryRecord, b: MergedEntryRecord): boolean =>
+  a.keyPath.join('\0') === b.keyPath.join('\0');
+
 function describeEntry(e: MergedEntryRecord): string {
   return e.keyPath.join('.');
 }
@@ -267,8 +270,14 @@ export async function prepareDeploy(
       if (res.kept.length > 0) keptByIdentity.set(identity, res.kept);
     }
 
-    // 2. Add the new entries, package by package.
-    const ensured: MergedEntryRecord[] = [];
+    // 2. Add the new entries, package by package. An adapter sets the "ensure" keys of a file it
+    // creates, and no longer gives them once the file is there: they stay recorded with the packages
+    // that still use it, so that the last one to go takes the file with it.
+    const ensured: MergedEntryRecord[] = created
+      ? priorRecords
+          .flatMap((r) => r.record.entries)
+          .filter((e, i, all) => e.type === 'ensure' && all.findIndex((o) => sameKey(o, e)) === i)
+      : [];
     for (const { identity, op } of newOps) {
       const res =
         format === 'json'
@@ -280,7 +289,8 @@ export async function prepareDeploy(
               priorRecords.find((r) => r.identity === identity)?.record.entries ?? [],
             );
       text = res.text;
-      ensured.push(...res.owned.filter((e) => e.type === 'ensure'));
+      for (const e of res.owned)
+        if (e.type === 'ensure' && !ensured.some((o) => sameKey(o, e))) ensured.push(e);
       for (const c of res.conflicts) {
         const message = t('{0}: {1}', [filePath, c.message]);
         pm.conflicts.push(message);
@@ -292,7 +302,7 @@ export async function prepareDeploy(
           format,
           kind,
           target: op.target,
-          entries: res.owned,
+          entries: [...ensured, ...res.owned.filter((e) => e.type !== 'ensure')],
         };
         if (created) record.created = true;
         records.get(identity)!.merged.push(record);
@@ -329,13 +339,7 @@ export async function prepareDeploy(
 
     let finalText: string | null = text ?? null;
     if (finalText !== null && created && after.size === 0) {
-      const empty =
-        format === 'json'
-          ? jsonIsEffectivelyEmpty(
-              finalText,
-              ensured.length > 0 ? ensured : priorRecords.flatMap((r) => r.record.entries),
-            )
-          : finalText.trim() === '';
+      const empty = format === 'json' ? jsonIsEffectivelyEmpty(finalText, ensured) : finalText.trim() === '';
       if (empty) finalText = null;
     }
     if (finalText === null) pm.action = original === undefined ? 'unchanged' : 'delete';

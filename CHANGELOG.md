@@ -5,6 +5,11 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Removing a package takes away the `opencode.json` that `ahub` created for it, even when `ahub install` was replayed in between or when two packages shared the file. The record of its `$schema` was lost, and the file stayed with that line alone. A project already in that state is cleaned up too.
+- `apm.lock.yaml` lists the MCP servers only: `mcp_servers` also named `$schema` (OpenCode) and `mcp_servers` (Mistral Vibe). Replaying an installation no longer changes the lockfile.
+
 ## [0.8.1] - 2026-12-24
 
 ### Added

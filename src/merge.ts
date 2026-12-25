@@ -151,14 +151,18 @@ export function unmergeJson(existing: string, ownedEntries: MergedEntryRecord[])
   return { text, kept };
 }
 
-/** True if the document only contains "ensure" keys (or nothing). */
+/**
+ * True if the document only contains "ensure" keys (or nothing). `$schema` always counts as one:
+ * up to 0.8.1, replaying an installation lost its record.
+ */
 export function jsonIsEffectivelyEmpty(text: string, ensured: MergedEntryRecord[]): boolean {
   const parsed = parseJson(text);
   if (!parsed.ok) return false;
   const obj = parsed.value as Record<string, unknown>;
-  const ensureKeys = new Set(
-    ensured.filter((e) => e.type === 'ensure' && e.keyPath.length === 1).map((e) => e.keyPath[0]),
-  );
+  const ensureKeys = new Set([
+    '$schema',
+    ...ensured.filter((e) => e.type === 'ensure' && e.keyPath.length === 1).map((e) => e.keyPath[0]),
+  ]);
   return Object.keys(obj).every((k) => ensureKeys.has(k));
 }
 
