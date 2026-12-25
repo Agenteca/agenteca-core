@@ -32,6 +32,11 @@ export interface MergedFileRecord {
 
 /** Vendor extension `x-ahub` of an entry (req-ext-001). */
 export interface AhubEntryExtension {
+  /**
+   * Canonical hash of the package, when it is a folder or a file of a larger repository: the rest of
+   * the repository is not downloaded, so `tree_sha256` (the whole tree) is not known.
+   */
+  tree_sha256?: string;
   targets?: string[];
   merged?: MergedFileRecord[];
 }

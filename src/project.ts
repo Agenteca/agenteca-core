@@ -671,7 +671,7 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
         if (pkg.ref.port) entry.port = pkg.ref.port;
         if (pkg.resolvedRef !== undefined) entry.resolved_ref = pkg.resolvedRef;
         entry.resolved_commit = pkg.commit!;
-        entry.tree_sha256 = pkg.treeSha256!;
+        if (!pkg.ref.virtualPath) entry.tree_sha256 = pkg.packageSha256!;
         if (pkg.constraint) entry.constraint = pkg.constraint;
         if (pkg.resolvedTag) entry.resolved_tag = pkg.resolvedTag;
         if (pkg.resolvedAt) entry.resolved_at = pkg.resolvedAt;
@@ -699,6 +699,7 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       entry.deployed_files = Object.keys(record.files).sort();
       entry.deployed_file_hashes = record.files;
       const ext: NonNullable<LockEntry['x-ahub']> = { targets: report.targets };
+      if (pkg.source === 'git' && pkg.ref.virtualPath) ext.tree_sha256 = pkg.packageSha256!;
       if (record.merged.length > 0) ext.merged = record.merged;
       entry['x-ahub'] = ext;
       for (const m of record.merged) {

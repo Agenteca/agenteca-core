@@ -78,7 +78,7 @@ An agent is text executed by a model: it is treated as code.
 - **No script is run.** The `scripts:` and `lifecycle:` fields of packages are ignored. Git is called without hooks or prompts, and symbolic links are neutralised.
 - **Nothing is overwritten silently.** A file edited by hand, or present without being managed, blocks the operation until the user agrees for that file.
 - **Shared configuration files** (`settings.json`, `.mcp.json`, `config.toml`…): only the entries of the package are added, then removed; the rest of the file is never rewritten.
-- **Hashes.** `tree_sha256` per repository and SHA-256 per deployed file, checked on replay.
+- **Hashes.** The canonical hash of each package (`tree_sha256`, under `x-ahub` when the package is a folder of a larger repository) and SHA-256 per deployed file, checked on replay.
 - **Paths.** Any write outside the root, or through a symbolic link, is refused.
 
 The scan rules are listed in `src/scan.ts` (`RULES`). The scan spots known patterns; it does not prove that a package is safe.

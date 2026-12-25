@@ -3,16 +3,7 @@ import path from 'node:path';
 import semver from 'semver';
 import { cloneUrl, type DepRef, depIdentity, isVirtualFile } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
-import {
-  ensureMirror,
-  fetchCommit,
-  type GitOptions,
-  hasCommit,
-  lsRemote,
-  materialize,
-  type RemoteRefs,
-  treeSha256,
-} from './git.js';
+import { copyCommit, type GitOptions, lsRemote, materialize, type RemoteRefs, treeSha256 } from './git.js';
 import { envelope, sha256Hex } from './hash.js';
 import type { LockEntry } from './lockfile.js';
 import type { Manifest } from './manifest.js';
@@ -52,6 +43,9 @@ export interface ResolvedPackage {
   constraint?: string;
   resolvedTag?: string;
   resolvedAt?: string;
+  /** Canonical hash of the package: its folder (or its file), the whole repository when it has none. */
+  packageSha256?: string;
+  /** Canonical hash of the whole repository, when it is there. */
   treeSha256?: string;
   localPath?: string;
   contentHash?: string;
@@ -372,33 +366,54 @@ async function resolveGit(
     }
   }
 
-  let gitDir = await ensureMirror(url, opts.git, false);
-  if (!(await hasCommit(gitDir, pkg.commit!))) {
-    gitDir = await ensureMirror(url, opts.git, true);
-    if (!(await hasCommit(gitDir, pkg.commit!)) && !(await fetchCommit(gitDir, pkg.commit!))) {
-      throw new AhubError(
-        'RESOLUTION_FAILED',
-        t('{0}: commit {1} cannot be found in the repository', [identity, pkg.commit]),
-        { identity },
-      );
-    }
-  }
+  // Hashes recorded at installation. Up to 0.8.1 the lockfile only had that of the whole repository,
+  // for a package that is a folder of it too: checked once more, then replaced.
+  const recorded = lockMatches && !refreshed ? lock : undefined;
+  const recordedPackage = ref.virtualPath ? recorded?.['x-ahub']?.tree_sha256 : recorded?.tree_sha256;
+  const recordedTree = recordedPackage ? undefined : recorded?.tree_sha256;
 
-  pkg.treeSha256 = envelope(await treeSha256(gitDir, pkg.commit!));
-  if (lockMatches && !refreshed && lock!.tree_sha256 && lock!.tree_sha256 !== pkg.treeSha256) {
-    // req-lk-015: fails closed if the tree no longer matches the recorded hash.
+  const copy = await copyCommit(url, pkg.commit!, opts.git, recordedTree ? undefined : ref.virtualPath);
+  if (!copy)
     throw new AhubError(
-      'LOCK_MISMATCH',
-      t('{0}: expected tree_sha256 {1}, observed {2}', [identity, lock!.tree_sha256, pkg.treeSha256]),
-      { identity, expected: lock!.tree_sha256, actual: pkg.treeSha256 },
+      'RESOLUTION_FAILED',
+      t('{0}: commit {1} cannot be found in the repository', [identity, pkg.commit]),
+      { identity },
     );
-  }
 
-  const read = await readAtCommit(ref, pkg.commit!, gitDir, opts.workDir);
+  pkg.packageSha256 = envelope(await treeSha256(copy.gitDir, pkg.commit!, ref.virtualPath));
+  if (!ref.virtualPath) pkg.treeSha256 = pkg.packageSha256;
+  else if (recordedTree || (copy.complete && opts.transitive === false))
+    pkg.treeSha256 = envelope(await treeSha256(copy.gitDir, pkg.commit!));
+  for (const [expected, actual] of [
+    [recordedPackage, pkg.packageSha256],
+    [recordedTree, pkg.treeSha256],
+  ])
+    if (expected && expected !== actual)
+      // req-lk-015: fails closed if the tree no longer matches the recorded hash.
+      throw new AhubError(
+        'LOCK_MISMATCH',
+        t('{0}: expected tree_sha256 {1}, observed {2}', [identity, expected, actual]),
+        { identity, expected, actual },
+      );
+
+  const read = await readAtCommit(ref, pkg.commit!, copy.gitDir, opts.workDir);
+  // A package that names others by their place in the repository needs the rest of it.
+  if (
+    ref.virtualPath &&
+    opts.transitive !== false &&
+    read.content.manifest?.apm.some((d) => d.kind === 'local')
+  ) {
+    const whole = await copyCommit(url, pkg.commit!, opts.git);
+    if (whole) await materialize(whole.gitDir, pkg.commit!, repoFolder(ref, pkg.commit!, opts.workDir));
+  }
   pkg.dir = read.dir;
   pkg.content = read.content;
   return pkg as ResolvedPackage;
 }
+
+/** Where the files of a commit are extracted, at their place in the repository. */
+const repoFolder = (ref: DepRef, commit: string, workDir: string): string =>
+  path.join(workDir, sha256Hex(`${ref.repoUrl}@${commit}`).slice(0, 24));
 
 /** Reads a package at a commit of its repository, from the local copy of the repository. */
 async function readAtCommit(
@@ -407,8 +422,8 @@ async function readAtCommit(
   gitDir: string,
   workDir: string,
 ): Promise<{ dir: string; content: PackageContent }> {
-  const repoDir = path.join(workDir, sha256Hex(`${ref.repoUrl}@${commit}`).slice(0, 24));
-  await materialize(gitDir, commit, repoDir);
+  const repoDir = repoFolder(ref, commit, workDir);
+  await materialize(gitDir, commit, repoDir, ref.virtualPath);
 
   if (!ref.virtualPath || !isVirtualFile(ref.virtualPath)) {
     const dir = ref.virtualPath ? path.join(repoDir, ...ref.virtualPath.split('/')) : repoDir;
@@ -446,9 +461,8 @@ export async function readEarlierVersion(
 ): Promise<PackageContent | undefined> {
   if (ref.kind !== 'git') return undefined;
   try {
-    const gitDir = await ensureMirror(repoLocation(ref, opts.git), opts.git, false);
-    if (!(await hasCommit(gitDir, commit)) && !(await fetchCommit(gitDir, commit))) return undefined;
-    return (await readAtCommit(ref, commit, gitDir, opts.workDir)).content;
+    const copy = await copyCommit(repoLocation(ref, opts.git), commit, opts.git, ref.virtualPath);
+    return copy && (await readAtCommit(ref, commit, copy.gitDir, opts.workDir)).content;
   } catch {
     return undefined;
   }

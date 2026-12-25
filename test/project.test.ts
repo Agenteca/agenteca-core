@@ -9,6 +9,7 @@ import {
   classifyRef,
   discardInstall,
   ensureMirror,
+  git,
   inspectPackage,
   inspectServedPackage,
   listInstalled,
@@ -415,6 +416,56 @@ describe('cycle de vie complet', () => {
     await expect(
       prepareInstall(ctx, { add: [{ ...dep('acme/mono/packages/many'), skills: ['absent'] }] }),
     ).rejects.toThrowError(/none of the requested skills/);
+  });
+
+  it('records the hash of the folder of a package, and takes over that of the whole repository', async () => {
+    const mono = await gitRepo({
+      'one/SKILL.md': '---\nname: one\ndescription: Un.\n---\n',
+      'website/film.txt': 'large',
+    });
+    await git(['config', 'uploadpack.allowFilter', 'true'], { cwd: mono.dir });
+    const ctx = await testContext({ 'github.com/acme/mono': `file://${mono.dir}` });
+    await install(ctx, { add: [dep('acme/mono/one')], targets: ['claude'], initName: 'p' });
+    const entry = (await loadLock(ctx))!.dependencies[0]!;
+    const inFolder = `sha256:${await treeSha256(path.join(mono.dir, '.git'), mono.sha, 'one')}`;
+    expect(entry.tree_sha256).toBeUndefined();
+    expect(entry['x-ahub']!.tree_sha256).toBe(inFolder);
+    const now = await readFile(ctx.lockPath, 'utf8');
+    expect(validateLock(parseYamlSafe(now, 'l')), JSON.stringify(validateLock.errors)).toBe(true);
+
+    // Another content than the one recorded is refused.
+    await writeFile(ctx.lockPath, now.replace(inFolder, `sha256:${'0'.repeat(64)}`));
+    await expect(prepareInstall(ctx, { frozen: true })).rejects.toMatchObject({ code: 'LOCK_MISMATCH' });
+
+    // A lockfile of ahub 0.8.1 or earlier: the whole repository is checked, then the folder is recorded.
+    const inRepo = `sha256:${await treeSha256(path.join(mono.dir, '.git'), mono.sha)}`;
+    const old = (hash: string) =>
+      now
+        .replace(/ +tree_sha256: .*\n/, '')
+        .replace(
+          /( +)resolved_commit: .*\n/,
+          (line, indent: string) => `${line}${indent}tree_sha256: ${hash}\n`,
+        );
+    await writeFile(ctx.lockPath, old(`sha256:${'0'.repeat(64)}`));
+    await expect(prepareInstall(ctx, { frozen: true })).rejects.toMatchObject({ code: 'LOCK_MISMATCH' });
+    await writeFile(ctx.lockPath, old(inRepo));
+    await install(ctx, {});
+    expect(await readFile(ctx.lockPath, 'utf8')).toBe(now);
+  });
+
+  it('brings the rest of the repository for a package that names its neighbours', async () => {
+    const mono = await gitRepo({
+      'packs/all/apm.yml': 'name: all\nversion: 1.0.0\ndependencies:\n  apm:\n    - ../../skills/one\n',
+      'packs/all/.apm/skills/own/SKILL.md': '---\nname: own\ndescription: Own.\n---\n',
+      'skills/one/SKILL.md': '---\nname: one\ndescription: Un.\n---\n',
+    });
+    await git(['config', 'uploadpack.allowFilter', 'true'], { cwd: mono.dir });
+    const ctx = await testContext({ 'github.com/acme/mono': `file://${mono.dir}` });
+    await install(ctx, { add: [dep('acme/mono/packs/all')], targets: ['claude'], initName: 'p' });
+    expect((await listTree(ctx.root)).filter((f) => f.startsWith('.claude/'))).toEqual([
+      '.claude/skills/one/SKILL.md',
+      '.claude/skills/own/SKILL.md',
+    ]);
   });
 
   it('applies --tool to the packages the command names, and keeps the tools of the others', async () => {

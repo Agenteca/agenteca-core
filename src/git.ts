@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AhubError } from './errors.js';
@@ -39,6 +39,8 @@ const SAFE_CONFIG = [
   'advice.detachedHead=false',
   '-c',
   'gc.auto=0',
+  '-c',
+  'maintenance.auto=false',
 ];
 
 function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -59,10 +61,10 @@ function redact(text: string): string {
 
 export function git(
   args: string[],
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; input?: string } = {},
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'git',
       [...SAFE_CONFIG, ...args],
       { cwd: opts.cwd, env: gitEnv(opts.env), maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' },
@@ -79,6 +81,11 @@ export function git(
         }
       },
     );
+    if (opts.input !== undefined) {
+      // git can stop before it has read everything: its own error says why.
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(opts.input);
+    }
   });
 }
 
@@ -128,9 +135,12 @@ export async function lsRemote(url: string): Promise<RemoteRefs> {
  */
 const MIRROR_REFSPECS = ['+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'];
 
+const mirrorDir = (url: string, opts: GitOptions): string =>
+  path.join(opts.cacheDir, 'git', createHash('sha256').update(url).digest('hex').slice(0, 32));
+
 /** Creates or updates the local copy of a repository (bare, branches and tags); returns its git folder. */
 export async function ensureMirror(url: string, opts: GitOptions, refresh = true): Promise<string> {
-  const dir = path.join(opts.cacheDir, 'git', createHash('sha256').update(url).digest('hex').slice(0, 32));
+  const dir = mirrorDir(url, opts);
   if (existsSync(path.join(dir, 'HEAD'))) {
     // A copy made by ahub 0.2.2 or earlier is a full mirror, pull requests included: made again.
     if (!(await isFullMirror(dir))) {
@@ -146,7 +156,6 @@ export async function ensureMirror(url: string, opts: GitOptions, refresh = true
     await git(['clone', '--quiet', '--bare', '--', url, tmp]);
     await git(['--git-dir', tmp, 'fetch', '--quiet', '--force', 'origin', MIRROR_REFSPECS[1]!]);
     await rm(dir, { recursive: true, force: true });
-    const { rename } = await import('node:fs/promises');
     await rename(tmp, dir);
   } catch (e) {
     await rm(tmp, { recursive: true, force: true });
@@ -186,6 +195,144 @@ export async function hasCommit(gitDir: string, commit: string): Promise<boolean
   }
 }
 
+export interface CommitCopy {
+  gitDir: string;
+  /** The whole repository is there, with its history: any other commit can be read from it. */
+  complete: boolean;
+}
+
+/**
+ * Makes one commit of a repository available locally: of all its files, only those of `folder` (or
+ * the file it names) have to be there. A repository that is not known yet is not copied whole: a
+ * skill of a few kilobytes can live in one of 150 MB. The whole copy is the way out when git or the
+ * server cannot do it. Undefined when the repository does not have this commit.
+ */
+export async function copyCommit(
+  url: string,
+  commit: string,
+  opts: GitOptions,
+  folder?: string,
+): Promise<CommitCopy | undefined> {
+  if (!existsSync(path.join(mirrorDir(url, opts), 'HEAD'))) {
+    try {
+      return { gitDir: await copyPart(url, commit, opts, folder), complete: false };
+    } catch {
+      // git before 2.29, a server that gives neither a lone commit nor lone files, an unknown commit…
+    }
+  }
+  let gitDir = await ensureMirror(url, opts, false);
+  if (!(await hasCommit(gitDir, commit))) {
+    gitDir = await ensureMirror(url, opts, true);
+    if (!(await hasCommit(gitDir, commit)) && !(await fetchCommit(gitDir, commit))) return undefined;
+  }
+  return { gitDir, complete: true };
+}
+
+/** Work under way on each partial copy: two fetches at once in the same one would clash. */
+const busy = new Map<string, Promise<unknown>>();
+
+/**
+ * Partial copy of a repository, next to where the whole one would be: the commits asked for, each
+ * without its past (`refs/ahub/<commit>`), all their folders, and the files read so far.
+ */
+async function copyPart(url: string, commit: string, opts: GitOptions, folder?: string): Promise<string> {
+  const dir = `${mirrorDir(url, opts)}-part`;
+  const turn = (busy.get(dir) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await fillPart(url, dir, commit, folder);
+          return dir;
+        } catch (e) {
+          if (attempt >= 20 || !AT_WORK.test((e as Error).message)) throw e;
+          await new Promise((r) => setTimeout(r, 100 + Math.random() * 200));
+        }
+      }
+    });
+  busy.set(dir, turn);
+  try {
+    return await turn;
+  } finally {
+    if (busy.get(dir) === turn) busy.delete(dir);
+  }
+}
+
+/** What git says when another ahub (another window, another assistant) writes in the same copy. */
+const AT_WORK = /\.lock'?: File exists|shallow file has changed|cannot lock ref/;
+
+async function fillPart(url: string, dir: string, commit: string, folder?: string): Promise<void> {
+  if (!existsSync(path.join(dir, 'HEAD'))) await createPart(url, dir);
+  const ref = `refs/ahub/${commit}`;
+  // Looked up by its name: asking for the object itself would make git fetch it, with its past.
+  const known = await git(['--git-dir', dir, 'rev-parse', '--verify', '--quiet', ref]).catch(() => '');
+  if (!known.trim())
+    await fetchPart(dir, ['--depth', '1', '--no-tags', '--filter=blob:none', 'origin', `+${commit}:${ref}`]);
+  const absent = await absentFiles(dir, commit, folder);
+  if (absent.length > 0)
+    await fetchPart(
+      dir,
+      [
+        '--no-tags',
+        '--no-write-fetch-head',
+        '--recurse-submodules=no',
+        '--filter=blob:none',
+        '--stdin',
+        'origin',
+      ],
+      absent,
+    );
+}
+
+async function createPart(url: string, dir: string): Promise<void> {
+  await mkdir(path.dirname(dir), { recursive: true });
+  const tmp = await mkdtemp(`${dir}.tmp-`);
+  try {
+    await git(['init', '--quiet', '--bare', '--template=', '--', tmp]);
+    for (const [key, value] of [
+      ['core.repositoryformatversion', '1'],
+      ['extensions.partialClone', 'origin'],
+      ['remote.origin.url', url],
+      ['remote.origin.promisor', 'true'],
+      ['remote.origin.partialclonefilter', 'blob:none'],
+    ] as const)
+      await git(['--git-dir', tmp, 'config', key, value]);
+    await rename(tmp, dir);
+  } catch (e) {
+    await rm(tmp, { recursive: true, force: true });
+    // Another ahub has just made it.
+    if (!existsSync(path.join(dir, 'HEAD'))) throw e;
+  }
+}
+
+/** `git fetch` in a partial copy, of the given objects or of what the arguments name. */
+async function fetchPart(dir: string, args: string[], objects?: string[]): Promise<void> {
+  // Objects asked for are missing: telling the server what is there would only take time.
+  const noop = objects ? ['-c', 'fetch.negotiationAlgorithm=noop'] : [];
+  await git(
+    [...noop, '--git-dir', dir, 'fetch', '--quiet', ...args],
+    objects ? { input: `${objects.join('\n')}\n` } : {},
+  );
+}
+
+/** Files of a folder of a commit (all of them without `folder`) that a partial copy does not have yet. */
+async function absentFiles(dir: string, commit: string, folder?: string): Promise<string[]> {
+  const wanted = await git([
+    ...['--git-dir', dir, 'ls-tree', '-r', '-z', '--full-tree', commit],
+    ...(folder ? ['--', folder] : []),
+  ]);
+  const oids = new Set([...wanted.matchAll(/(?:^|\0)\d+ blob ([0-9a-f]{40})\t/g)].map((m) => m[1]!));
+  if (oids.size === 0) return [];
+  // `--missing=print` looks without fetching. It walks a folder: the one that holds the file, for a file.
+  const type = folder
+    ? await git(['--git-dir', dir, 'cat-file', '-t', `${commit}:${folder}`]).catch(() => '')
+    : '';
+  const parent = type.trim() === 'tree' ? folder! : folder ? path.posix.dirname(folder) : '.';
+  const tree = parent === '.' ? `${commit}^{tree}` : `${commit}:${parent}`;
+  const seen = await git(['--git-dir', dir, 'rev-list', '--objects', '--missing=print', tree]);
+  return [...seen.matchAll(/^\?([0-9a-f]{40})/gm)].map((m) => m[1]!).filter((oid) => oids.has(oid));
+}
+
 /** Resolves a reference (branch, tag, SHA) to a 40-character commit in the mirror. */
 export async function revParse(gitDir: string, ref: string): Promise<string | undefined> {
   for (const candidate of [`refs/tags/${ref}`, `refs/heads/${ref}`, ref]) {
@@ -202,19 +349,29 @@ export async function revParse(gitDir: string, ref: string): Promise<string | un
 }
 
 /**
- * Extracts the tree of a commit into `destDir`. No hook is run and
- * symbolic links are written as plain text files.
+ * Extracts the tree of a commit into `destDir`, or only `folder` (a folder or a file), at its place.
+ * No hook is run and symbolic links are written as plain text files.
  */
-export async function materialize(gitDir: string, commit: string, destDir: string): Promise<void> {
+export async function materialize(
+  gitDir: string,
+  commit: string,
+  destDir: string,
+  folder?: string,
+): Promise<void> {
   await mkdir(destDir, { recursive: true });
   const indexDir = await mkdtemp(path.join(os.tmpdir(), 'ahub-index-'));
   try {
-    await git(['--git-dir', gitDir, '--work-tree', destDir, 'checkout', '-f', commit, '--', '.'], {
-      env: { GIT_INDEX_FILE: path.join(indexDir, 'index') },
+    await git(['--git-dir', gitDir, '--work-tree', destDir, 'checkout', '-f', commit, '--', folder ?? '.'], {
+      env: {
+        GIT_INDEX_FILE: path.join(indexDir, 'index'),
+        // The name of a folder is not a pattern.
+        ...(folder ? { GIT_LITERAL_PATHSPECS: '1' } : {}),
+      },
     });
   } catch (e) {
-    // A commit without any file makes "checkout -- ." fail: empty tree, nothing to extract.
-    const empty = (await git(['--git-dir', gitDir, 'ls-tree', '--name-only', commit])).trim() === '';
+    // A commit without any file (or without this folder) makes "checkout" fail: nothing to extract.
+    const names = ['ls-tree', '--name-only', '--full-tree', commit, ...(folder ? ['--', folder] : [])];
+    const empty = (await git(['--git-dir', gitDir, ...names])).trim() === '';
     if (!empty) throw e;
   } finally {
     await rm(indexDir, { recursive: true, force: true });
@@ -261,11 +418,15 @@ interface RawTreeNode {
 }
 
 /**
- * Computes `tree_sha256` (spec §5.6.4, req-lk-015) for the full tree of a commit.
+ * Computes the canonical hash of a git tree (spec §5.6.4) for a commit: its full tree, or that of a
+ * `folder`. A file is hashed as a tree that holds it alone.
  * Submodules (mode 160000, outside the spec) are hashed on the identifier of their commit.
  */
-export async function treeSha256(gitDir: string, commit: string): Promise<string> {
-  const out = await git(['--git-dir', gitDir, 'ls-tree', '-r', '-t', '-z', '--full-tree', commit]);
+export async function treeSha256(gitDir: string, commit: string, folder?: string): Promise<string> {
+  const out = await git([
+    ...['--git-dir', gitDir, 'ls-tree', '-r', '-t', '-z', '--full-tree', commit],
+    ...(folder ? ['--', folder] : []),
+  ]);
   const root: RawTreeNode = { mode: '040000', type: 'tree', oid: '', children: new Map() };
   const blobOids = new Set<string>();
   for (const record of out.split('\0')) {
@@ -303,5 +464,15 @@ export async function treeSha256(gitDir: string, commit: string): Promise<string
     }
     return canonicalTreeHash(entries);
   };
-  return hashNode(root);
+  if (!folder) return hashNode(root);
+  let node = root;
+  const parts = folder.split('/').filter(Boolean);
+  for (const [i, part] of parts.entries()) {
+    const child = node.children?.get(part);
+    if (!child) return canonicalTreeHash([]);
+    if (i === parts.length - 1 && !child.children)
+      return hashNode({ ...root, children: new Map([[part, child]]) });
+    node = child;
+  }
+  return hashNode(node);
 }

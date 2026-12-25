@@ -5,6 +5,11 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed
+
+- The first installation from a large repository downloads the version and the folder it needs, instead of the whole repository with its history: 0.3 MB instead of 149 for a skill of `github/awesome-copilot`, in 3 seconds instead of 22. The copies already on the computer are still used. Where git (before 2.29) or the server cannot do it, the whole repository is copied as before.
+- `apm.lock.yaml`: for a package that is a folder of a repository, the hash of that folder is recorded, under `x-ahub`, instead of the one of the whole repository in `tree_sha256`. A lockfile written by an earlier version is checked as before, then updated.
+
 ### Fixed
 
 - Removing a package takes away the `opencode.json` that `ahub` created for it, even when `ahub install` was replayed in between or when two packages shared the file. The record of its `$schema` was lost, and the file stayed with that line alone. A project already in that state is cleaned up too.
