@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { hasBlocking, RULES, scanFile, scanFiles, summarizeFindings, toSarif } from '../src/index.js';
 
@@ -122,7 +123,7 @@ describe('hygiene of the sources', () => {
           ),
         )
       ).flat();
-    const root = new URL('..', import.meta.url).pathname;
+    const root = fileURLToPath(new URL('..', import.meta.url));
     const files = [...(await walk(`${root}src`)), ...(await walk(`${root}test`))];
     const findings = scanFiles(
       await Promise.all(files.map(async (path) => ({ path, bytes: await readFile(path) }))),
