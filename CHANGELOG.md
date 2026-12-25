@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-25
+
 ### Changed
 
 - The first installation from a large repository downloads the version and the folder it needs, instead of the whole repository with its history: 0.3 MB instead of 149 for a skill of `github/awesome-copilot`, in 3 seconds instead of 22. The copies already on the computer are still used. Where git (before 2.29) or the server cannot do it, the whole repository is copied as before.
