@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -35,7 +36,7 @@ describe('local copies of repositories', () => {
   it('keeps branches and tags, not pull requests, and knows the default branch', async () => {
     const { dir, release, pr } = await repoWithPullRequest();
     const cacheDir = await tmpDir('ahub-cache-');
-    const gitDir = await ensureMirror(`file://${dir}`, { cacheDir });
+    const gitDir = await ensureMirror(pathToFileURL(dir).href, { cacheDir });
     expect(await refsOf(gitDir)).toEqual(['refs/heads/main', 'refs/tags/v1.0.0']);
     expect(await revParse(gitDir, 'HEAD')).toBe(release);
     expect(await hasCommit(gitDir, pr)).toBe(false);
@@ -46,7 +47,7 @@ describe('local copies of repositories', () => {
   it('makes again a full mirror left by an earlier version', async () => {
     const { dir } = await repoWithPullRequest();
     const cacheDir = await tmpDir('ahub-cache-');
-    const url = `file://${dir}`;
+    const url = pathToFileURL(dir).href;
     const gitDir = await ensureMirror(url, { cacheDir });
     await git(['--git-dir', gitDir, 'config', 'remote.origin.mirror', 'true']);
     await git(['--git-dir', gitDir, 'update-ref', 'refs/pull/1/head', 'refs/heads/main']);
@@ -61,7 +62,8 @@ describe('local copies of repositories', () => {
 async function largeRepo(partial = true) {
   const { dir, sha: first } = await gitRepo({
     'skills/one/SKILL.md': 'one, first',
-    'skills/[a]*/SKILL.md': 'a name with signs',
+    'skills/[a]b/SKILL.md': 'a name with signs',
+    'skills/ab/SKILL.md': 'what those signs would match',
     'agents/alone.agent.md': 'alone',
     'agents/other.agent.md': 'other',
     'website/film.txt': 'large '.repeat(1000),
@@ -69,7 +71,7 @@ async function largeRepo(partial = true) {
   const second = await commit(dir, { 'skills/one/SKILL.md': 'one, second' });
   if (partial) await git(['config', 'uploadpack.allowFilter', 'true'], { cwd: dir });
   const opts = { cacheDir: await tmpDir('ahub-cache-') };
-  return { dir, url: `file://${dir}`, first, second, opts };
+  return { dir, url: pathToFileURL(dir).href, first, second, opts };
 }
 
 /** Whether the local copy has a file, without fetching it. */
@@ -95,7 +97,7 @@ describe('copy of what an installation needs', () => {
 
     // The same copy receives another folder, a file, an earlier version, then everything.
     for (const [commitId, folder, file, absent] of [
-      [second, 'skills/[a]*', 'skills/[a]*/SKILL.md', 'agents/alone.agent.md'],
+      [second, 'skills/[a]b', 'skills/[a]b/SKILL.md', 'skills/ab/SKILL.md'],
       [second, 'agents/alone.agent.md', 'agents/alone.agent.md', 'agents/other.agent.md'],
       [first, 'skills/one', 'skills/one/SKILL.md', 'website/film.txt'],
       [first, undefined, 'website/film.txt', undefined],
@@ -118,7 +120,7 @@ describe('copy of what an installation needs', () => {
 
   it('works several at a time in the same copy', async () => {
     const { url, first, second, opts } = await largeRepo();
-    const folders = ['skills/one', 'agents/alone.agent.md', undefined, 'skills/[a]*'];
+    const folders = ['skills/one', 'agents/alone.agent.md', undefined, 'skills/[a]b'];
     const copies = await Promise.all(
       [first, second].flatMap((c) => folders.map((folder) => copyCommit(url, c, opts, folder))),
     );

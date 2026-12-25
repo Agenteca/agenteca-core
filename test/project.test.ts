@@ -2,6 +2,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   AhubError,
@@ -424,7 +425,7 @@ describe('cycle de vie complet', () => {
       'website/film.txt': 'large',
     });
     await git(['config', 'uploadpack.allowFilter', 'true'], { cwd: mono.dir });
-    const ctx = await testContext({ 'github.com/acme/mono': `file://${mono.dir}` });
+    const ctx = await testContext({ 'github.com/acme/mono': pathToFileURL(mono.dir).href });
     await install(ctx, { add: [dep('acme/mono/one')], targets: ['claude'], initName: 'p' });
     const entry = (await loadLock(ctx))!.dependencies[0]!;
     const inFolder = `sha256:${await treeSha256(path.join(mono.dir, '.git'), mono.sha, 'one')}`;
@@ -460,7 +461,7 @@ describe('cycle de vie complet', () => {
       'skills/one/SKILL.md': '---\nname: one\ndescription: Un.\n---\n',
     });
     await git(['config', 'uploadpack.allowFilter', 'true'], { cwd: mono.dir });
-    const ctx = await testContext({ 'github.com/acme/mono': `file://${mono.dir}` });
+    const ctx = await testContext({ 'github.com/acme/mono': pathToFileURL(mono.dir).href });
     await install(ctx, { add: [dep('acme/mono/packs/all')], targets: ['claude'], initName: 'p' });
     expect((await listTree(ctx.root)).filter((f) => f.startsWith('.claude/'))).toEqual([
       '.claude/skills/one/SKILL.md',
