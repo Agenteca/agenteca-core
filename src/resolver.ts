@@ -1,11 +1,19 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import semver from 'semver';
-import { cloneUrl, type DepRef, depIdentity, isVirtualFile } from './depref.js';
+import {
+  cloneUrl,
+  type DepRef,
+  depIdentity,
+  isVirtualFile,
+  pathSegments,
+  withRepositoryAt,
+} from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import {
   copyCommit,
   type GitOptions,
+  isAccessRefused,
   licenseAmong,
   lsRemote,
   materialize,
@@ -14,7 +22,7 @@ import {
   treeSha256,
 } from './git.js';
 import { envelope, sha256Hex } from './hash.js';
-import type { LockEntry } from './lockfile.js';
+import { entryIdentity, type LockEntry } from './lockfile.js';
 import type { Manifest } from './manifest.js';
 import { type PackageContent, readPackage } from './package.js';
 import { t } from './i18n.js';
@@ -97,6 +105,57 @@ function packageShortName(ref: DepRef): string {
 
 export function repoLocation(ref: DepRef, git: GitOptions): string {
   return git.mirrors?.[ref.repoUrl!] ?? cloneUrl(ref);
+}
+
+/**
+ * Finds where the repository of an address ends when nothing in it says so
+ * (`gitlab.com/acme/team/skills/pdf`), and corrects the reference in place. Only one split can be
+ * right: a git host never has a repository and a group under the same name. The lockfile answers
+ * without the network; otherwise each split is asked to the host, the usual `owner/repo` first.
+ */
+export async function settleRepository(
+  ref: DepRef,
+  git: GitOptions,
+  opts: { lock?: LockEntry; read?: (url: string) => Promise<unknown> } = {},
+): Promise<void> {
+  if (ref.kind !== 'git' || !ref.unsure) return;
+  const count = pathSegments(ref).length;
+  const settle = (levels: number): void => {
+    const found = withRepositoryAt(ref, levels);
+    delete ref.unsure;
+    delete ref.virtualPath;
+    Object.assign(ref, found);
+  };
+  if (opts.lock && entryIdentity(opts.lock) === depIdentity(ref)) {
+    const folder = opts.lock.virtual_path;
+    return settle(count - (folder ? folder.split('/').length : 0));
+  }
+  const first = ref.owner!.split('/').length + 1;
+  // The last segment of a single-file package is that file.
+  const last = isVirtualFile(ref.virtualPath ?? '') ? count - 1 : count;
+  const others = Array.from({ length: last - 1 }, (_, i) => i + 2).filter((n) => n !== first);
+  const splits = [first, ...others.slice(0, 12)];
+  const mirrored = splits.find((n) => git.mirrors?.[withRepositoryAt(ref, n).repoUrl!]);
+  if (mirrored) return settle(mirrored);
+  let failure: unknown;
+  for (const levels of splits) {
+    try {
+      await (opts.read ?? lsRemote)(repoLocation(withRepositoryAt(ref, levels), git));
+      return settle(levels);
+    } catch (e) {
+      // The host itself does not answer: asking it again under another name says nothing more.
+      if (!isAccessRefused(e)) throw e;
+      failure ??= e;
+    }
+  }
+  throw new AhubError(
+    'GIT_FAILED',
+    t(
+      'no repository found at {0}: it does not exist, or git has no saved access to it on this computer. If the address goes on after the repository, write .git at the end of its name.',
+      [depIdentity(ref)],
+    ),
+    { identity: depIdentity(ref), cause: (failure as Error).message },
+  );
 }
 
 interface Request {
@@ -307,7 +366,6 @@ async function resolveGit(
   now: () => Date,
 ): Promise<ResolvedPackage> {
   const { ref } = req;
-  const url = repoLocation(ref, opts.git);
   const pkg: Partial<ResolvedPackage> = { identity, ref, depth: req.depth, isDev: req.isDev, source: 'git' };
   if (req.by) pkg.resolvedBy = req.by;
 
@@ -327,6 +385,8 @@ async function resolveGit(
     );
   }
 
+  await settleRepository(ref, opts.git, { ...(lock ? { lock } : {}), read: remoteRefs });
+  const url = repoLocation(ref, opts.git);
   if (lockMatches && !refreshed) {
     pkg.commit = lock!.resolved_commit!;
     // Only what the manifest asks for: up to 0.8.2 the lockfile had the default branch when it asks nothing.
@@ -539,6 +599,7 @@ export async function checkOutdated(
   if (ref.kind !== 'git') return undefined;
   const identity = depIdentity(ref);
   const kind = classifyRef(ref.ref);
+  await settleRepository(ref, git, lock ? { lock } : {});
   const refs = await lsRemote(repoLocation(ref, git));
   const versions = versionsFromTags(refs.tags.keys(), packageShortName(ref));
   const latestVersion = semver.maxSatisfying([...versions.keys()], '*');

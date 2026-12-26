@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RegistryConfig } from './config.js';
-import { canonicalDepString, parseDepString } from './depref.js';
+import { parseDepString, repositoryString } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { ensureMirror, type GitOptions, materialize, revParse } from './git.js';
 import { MANIFEST_FILE, ManifestFile } from './manifest.js';
@@ -14,7 +14,7 @@ import {
   MARKETPLACE_SEARCH_ORDER,
   parseMarketplace,
 } from './marketplace.js';
-import { repoLocation, resolveLocalPath } from './resolver.js';
+import { repoLocation, resolveLocalPath, settleRepository } from './resolver.js';
 import { getLocale, t } from './i18n.js';
 
 export interface RegistryContext {
@@ -93,6 +93,7 @@ export async function loadCatalog(
     const ref = parseDepString(reg.url);
     if (ref.kind !== 'git')
       throw new AhubError('REGISTRY_FAILED', t('registry "{0}": invalid git URL', [reg.name]));
+    await settleRepository(ref, ctx.git);
     const gitDir = await ensureMirror(repoLocation(ref, ctx.git), ctx.git, true);
     const commit = await revParse(gitDir, ref.ref ?? 'HEAD');
     if (!commit) throw new AhubError('REGISTRY_FAILED', t('registry "{0}": reference not found', [reg.name]));
@@ -100,8 +101,7 @@ export async function loadCatalog(
     try {
       await materialize(gitDir, commit, work);
       const dir = ref.virtualPath ? path.join(work, ...ref.virtualPath.split('/')) : work;
-      const { ref: _ref, virtualPath: _vp, ...repoOnly } = ref;
-      const baseRepo = canonicalDepString(repoOnly) + (ref.virtualPath ? `/${ref.virtualPath}` : '');
+      const baseRepo = repositoryString(ref) + (ref.virtualPath ? `/${ref.virtualPath}` : '');
       return await catalogFromDir(dir, reg.name, { baseRepo, baseRef: ref.ref ?? commit });
     } finally {
       await rm(work, { recursive: true, force: true });
@@ -130,7 +130,14 @@ async function served(reg: RegistryConfig, ctx: RegistryContext, pathAndQuery: s
 }
 
 const refused = (reg: RegistryConfig, res: Response): AhubError =>
-  new AhubError('REGISTRY_FAILED', t('registry "{0}": HTTP response {1}', [reg.name, res.status]));
+  new AhubError(
+    'REGISTRY_FAILED',
+    res.status === 401
+      ? t('registry "{0}": your sign-in is no longer valid. Sign in again: ahub login --registry {0}', [
+          reg.name,
+        ])
+      : t('registry "{0}": HTTP response {1}', [reg.name, res.status]),
+  );
 
 /** Packages of an Agenteca server: all of them, those that answer a query, or those of a pack. */
 async function servedEntries(

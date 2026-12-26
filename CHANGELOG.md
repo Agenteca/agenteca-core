@@ -5,6 +5,21 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- `settleRepository`: finds where the repository ends in an address that does not say it (`gitlab.com/acme/team/skills/pdf`), with the lockfile or by asking the git host. `DepRef.unsure` marks such an address.
+
+### Changed
+
+- An address with a password in it is refused, without showing the password: git uses the one saved on the computer.
+- A folder of a repository outside GitHub is written with `git:` and `path:` apart in `apm.yml`, so that `apm` reads the same repository.
+
+### Fixed
+
+- Private repositories: git now reads the settings of the whole computer, where Git for Windows and macOS say where the sign-ins are saved, and where a company puts its proxy and its certificates. Without a saved sign-in, git is no longer given an empty one, which a host could count as a failed attempt, and the error says how to sign in.
+- Repositories in GitLab subgroups, in Azure DevOps (`dev.azure.com/…/_git/…`, `visualstudio.com`, SSH) and on a Bitbucket server (`/scm/…`): the address was cut after two names.
+- Files kept in Git LFS are the same on every computer: the pointer that the repository holds, whether Git LFS is installed or not.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

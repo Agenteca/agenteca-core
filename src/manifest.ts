@@ -4,7 +4,9 @@ import {
   type DepRef,
   depIdentity,
   IMPLEMENTATION_DEFAULT_HOST,
+  needsPathApart,
   parseDepEntry,
+  repositoryString,
 } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { parseYamlDocument } from './yaml.js';
@@ -323,12 +325,16 @@ export class ManifestFile {
   /** String form when possible, object form when options (alias, skills, targets) are present. */
   private serializeDep(ref: DepRef): unknown {
     const canonical = canonicalDepString(ref, this.manifest.defaultHost);
-    if (!ref.alias && !ref.skills && !ref.targets && ref.connections !== false) return canonical;
+    // `host/group/repository.git/folder` in one string is ours alone: `git` and `path` apart are the spec's.
+    const apart = ref.kind === 'git' && needsPathApart(ref);
+    if (!ref.alias && !ref.skills && !ref.targets && ref.connections !== false && !apart) return canonical;
     const { ref: gitRef, ...rest } = ref;
     const out: Record<string, unknown> =
       ref.kind === 'local'
         ? { path: ref.localPath }
-        : { git: canonicalDepString({ ...rest }, this.manifest.defaultHost) };
+        : apart
+          ? { git: repositoryString(ref, this.manifest.defaultHost), path: ref.virtualPath }
+          : { git: canonicalDepString({ ...rest }, this.manifest.defaultHost) };
     if (gitRef) out.ref = gitRef;
     if (ref.alias) out.alias = ref.alias;
     if (ref.skills) out.skills = ref.skills;

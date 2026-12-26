@@ -47,12 +47,25 @@ function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     ...process.env,
     GIT_TERMINAL_PROMPT: '0',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_ASKPASS: 'echo',
+    // No question, no window for a password: only the sign-ins that git has already saved on this
+    // computer. Git for Windows and macOS say where in the settings of the whole computer, which are
+    // therefore read.
+    GIT_ASKPASS: 'false',
+    GCM_INTERACTIVE: process.env.GCM_INTERACTIVE ?? 'never',
+    // Those settings can also turn Git LFS on: a package has the same bytes on every computer.
+    GIT_LFS_SKIP_SMUDGE: '1',
     LC_ALL: 'C',
     ...extra,
   };
 }
+
+/** What git says when a host does not show it a repository: a private one and a missing one look the same. */
+const REFUSED =
+  /could not read (Username|Password)|terminal prompts disabled|Authentication failed|Access denied|Permission denied|(repository|project).*(not found|does not exist|could not be found)|not found or|returned error: (401|403|404)|does not appear to be a git repository|is this a git repository|unable to update url base from redirection/i;
+
+/** Whether git failed because the repository is missing or closed to this person, not for want of an answer. */
+export const isAccessRefused = (e: unknown): boolean =>
+  e instanceof AhubError && (e.details as { refused?: boolean } | undefined)?.refused === true;
 
 /** Never exposes credentials present in a URL. */
 function redact(text: string): string {
@@ -70,11 +83,24 @@ export function git(
       { cwd: opts.cwd, env: gitEnv(opts.env), maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) {
-          const detail = redact(String(stderr || err.message).trim());
+          const detail = redact(String(stderr || err.message).trim())
+            // Our own way of answering nothing to its questions.
+            .replace(/^error: unable to read askpass response.*\n/m, '');
+          const refused = REFUSED.test(detail);
+          const url = refused
+            ? [...args.map(redact).reverse(), detail]
+                .map((x) => /(?:https?:\/\/|ssh:\/\/|git@)[^\s']+[^\s'/:.]/.exec(x)?.[0])
+                .find(Boolean)
+            : undefined;
           reject(
-            new AhubError('GIT_FAILED', t('git {0} failed: {1}', [redact(args[0] ?? ''), detail]), {
-              args: args.map(redact),
-            }),
+            new AhubError(
+              'GIT_FAILED',
+              t('git {0} failed: {1}', [redact(args[0] ?? ''), detail]) +
+                (url
+                  ? `\n${t('This repository does not exist, or git has no saved access to it on this computer. If it is private, sign in once from a terminal: git ls-remote {0}', [url])}`
+                  : ''),
+              { args: args.map(redact), ...(refused ? { refused: true } : {}) },
+            ),
           );
         } else {
           resolve(stdout);

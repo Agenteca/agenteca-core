@@ -12,8 +12,15 @@ export interface DepRef {
   form?: UrlForm;
   host?: string;
   port?: number;
+  /** Everything between the host and the repository: `acme`, `acme/team/ai` for a GitLab subgroup. */
   owner?: string;
   repo?: string;
+  /**
+   * The address does not say where the repository ends and where the folder begins
+   * (`gitlab.com/acme/team/skills/pdf`): `owner`, `repo` and `virtualPath` are a first guess, which
+   * `settleRepository` checks with the git host. `repoUrl/virtualPath` is right in any case.
+   */
+  unsure?: true;
   /** Canonical identity of the repository: `host/owner/repo`. */
   repoUrl?: string;
   virtualPath?: string;
@@ -33,6 +40,14 @@ export interface DepRef {
 
 const HOST_RE = /^[A-Za-z0-9.-]+$/;
 const OWNER_RE = /^[A-Za-z0-9_-]+$/;
+/** Outside GitHub: a group may have a dot, and the personal space of a Bitbucket user starts with `~`. */
+const GROUP_RE = /^~?[A-Za-z0-9_.-]+$/;
+/** Azure DevOps lets projects and repositories have spaces and accents. */
+const AZURE_RE = /^[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_ .()&'+-]*$/u;
+/** Hosts where a repository is always `owner/repo`: what follows is a folder. */
+const TWO_LEVEL_HOSTS = new Set(['github.com', 'bitbucket.org', 'codeberg.org']);
+/** Azure DevOps in the cloud: `organisation/project/repository`, with `_git` in the web addresses. */
+const isAzure = (host: string): boolean => host === 'dev.azure.com' || host.endsWith('.visualstudio.com');
 const REPO_RE = /^[A-Za-z0-9_.-]+$/;
 const SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
 const LOCAL_PREFIXES = ['./', '../', '/', '~/', '.\\', '..\\', '~\\'];
@@ -44,11 +59,58 @@ export function isLocalPathString(s: string): boolean {
 }
 
 function bad(entry: string, why: string): never {
-  throw new AhubError('MANIFEST_INVALID', t('invalid dependency "{0}": {1}', [entry, why]), { entry });
+  // A password pasted with the address must not end up in a log.
+  const shown = entry.replace(/(\/\/[^/:@\s]*:)[^/@\s]+@/g, '$1***@');
+  throw new AhubError('MANIFEST_INVALID', t('invalid dependency "{0}": {1}', [shown, why]), { entry: shown });
 }
 
 function stripGitSuffix(repo: string): string {
   return repo.endsWith('.git') ? repo.slice(0, -4) : repo;
+}
+
+interface Split {
+  owner: string[];
+  repo: string;
+  folder: string[];
+  unsure?: boolean;
+}
+
+/** Splits the path of an Azure DevOps address; `undefined` when it does not lead to a repository. */
+function splitAzure(host: string, segments: string[]): Split | undefined {
+  let parts = segments;
+  const legacy = host === 'dev.azure.com' ? undefined : host.slice(0, -'.visualstudio.com'.length);
+  if (legacy) {
+    // The organisation is in the name of the host, and in our own written form.
+    if (parts[0] === 'DefaultCollection' || (parts[0]?.toLowerCase() === legacy && parts[1] !== '_git'))
+      parts = parts.slice(1);
+    parts = [legacy, ...parts];
+  }
+  const [org, ...rest]: Array<string | undefined> = parts;
+  const at = rest.indexOf('_git');
+  // `…/_git/skills`: the repository of a project that has its name.
+  const named = at === 0 ? [rest[1], ...rest.slice(1)] : at === 1 ? [rest[0], ...rest.slice(2)] : rest;
+  const [project, repo] = named;
+  const folder = named.slice(2) as string[];
+  return at > 1 || !org || !project || !repo ? undefined : { owner: [org, project], repo, folder };
+}
+
+/** Where the repository ends in the path of an address, according to what each git host allows. */
+function splitRepository(host: string, segments: string[], whole: boolean): Split {
+  const cut = (n: number, skip = 0): Split => ({
+    owner: segments.slice(0, n - 1),
+    repo: segments[n - 1]!,
+    folder: segments.slice(n + skip),
+  });
+  if (TWO_LEVEL_HOSTS.has(host)) return cut(2);
+  // `.git` ends the name of the repository, whatever the host.
+  const marked = segments.findIndex((s, i) => i > 0 && s.endsWith('.git') && s !== '.git');
+  if (marked > 0) return cut(marked + 1);
+  // Azure DevOps installed by a company: its addresses have `_git` before the repository.
+  const azure = segments.indexOf('_git');
+  if (azure > 0 && segments.length > azure + 1) return cut(azure + 2);
+  if (whole || segments.length === 2) return cut(segments.length);
+  // Bitbucket installed by a company: `/scm/PROJECT/repository`.
+  return { ...cut(segments[0] === 'scm' ? 3 : 2), unsure: segments[0] !== 'scm' || segments.length > 3 };
 }
 
 function finishGit(
@@ -58,15 +120,29 @@ function finishGit(
   port: number | undefined,
   segments: string[],
   ref: string | undefined,
+  whole = false,
 ): DepRef {
   if (!HOST_RE.test(host)) bad(entry, t('invalid host "{0}"', [host]));
   if (segments.length < 2) bad(entry, t('at least owner/repo is required'));
-  const owner = segments[0]!;
-  const repo = stripGitSuffix(segments[1]!);
-  if (!OWNER_RE.test(owner)) bad(entry, t('invalid owner "{0}"', [owner]));
-  if (!repo || !REPO_RE.test(repo)) bad(entry, t('invalid repository "{0}"', [segments[1]]));
-  const virtual = segments.slice(2);
-  for (const seg of virtual) {
+  let h = host.toLowerCase();
+  // Over SSH, Azure DevOps has its own host and starts the path with `v3`.
+  if ((h === 'ssh.dev.azure.com' || h === 'vs-ssh.visualstudio.com') && segments[0] === 'v3') {
+    h = 'dev.azure.com';
+    segments = segments.slice(1);
+  }
+  const azure = isAzure(h) || segments.includes('_git');
+  if (azure) segments = segments.map((s) => decodeSegment(entry, s));
+  const split = isAzure(h) ? splitAzure(h, segments) : splitRepository(h, segments, whole);
+  if (!split)
+    bad(entry, t('an Azure DevOps address has the form dev.azure.com/organisation/project/_git/repository'));
+  const ownerRe = azure ? AZURE_RE : h === IMPLEMENTATION_DEFAULT_HOST ? OWNER_RE : GROUP_RE;
+  for (const seg of split.owner)
+    if (!ownerRe.test(seg) || seg === '.' || seg === '..') bad(entry, t('invalid owner "{0}"', [seg]));
+  const owner = split.owner.join('/');
+  const repo = stripGitSuffix(split.repo);
+  if (!repo || !(azure ? AZURE_RE : REPO_RE).test(repo) || repo === '.' || repo === '..')
+    bad(entry, t('invalid repository "{0}"', [split.repo]));
+  for (const seg of split.folder) {
     if (!SEGMENT_RE.test(seg) || seg === '.' || seg === '..')
       bad(entry, t('invalid path segment "{0}"', [seg]));
   }
@@ -74,16 +150,50 @@ function finishGit(
     bad(entry, t('invalid reference (#ref)'));
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535))
     bad(entry, t('port outside 1-65535'));
-  const h = host.toLowerCase();
   const out: DepRef = { kind: 'git', form, host: h, owner, repo, repoUrl: `${h}/${owner}/${repo}` };
   if (port !== undefined) out.port = port;
-  if (virtual.length > 0) out.virtualPath = virtual.join('/');
+  if (split.folder.length > 0) out.virtualPath = split.folder.join('/');
+  if (split.unsure) out.unsure = true;
   if (ref !== undefined) out.ref = ref;
   return out;
 }
 
+function decodeSegment(entry: string, segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return bad(entry, t('invalid path segment "{0}"', [segment]));
+  }
+}
+
+/** The same reference with its repository ending after `levels` segments of the path. */
+export function withRepositoryAt(ref: DepRef, levels: number): DepRef {
+  const all = pathSegments(ref);
+  const owner = all.slice(0, levels - 1).join('/');
+  const repo = all[levels - 1]!;
+  const { unsure: _unsure, virtualPath: _folder, ...rest } = ref;
+  const folder = all.slice(levels).join('/');
+  return {
+    ...rest,
+    owner,
+    repo,
+    repoUrl: `${ref.host}/${owner}/${repo}`,
+    ...(folder ? { virtualPath: folder } : {}),
+  };
+}
+
+/** Every segment after the host, the repository and the folder together. */
+export function pathSegments(ref: DepRef): string[] {
+  return [ref.owner!, ref.repo!, ...(ref.virtualPath ? [ref.virtualPath] : [])].flatMap((p) => p.split('/'));
+}
+
 /** Parses the string form of a dependency (ABNF of spec §4.3.1, req-mf-007). */
 export function parseDepString(input: string, defaultHost = IMPLEMENTATION_DEFAULT_HOST): DepRef {
+  return parseAddress(input, defaultHost, false);
+}
+
+/** `whole`: the address is that of a repository, without a folder after it. */
+function parseAddress(input: string, defaultHost: string, whole: boolean): DepRef {
   const entry = input.trim();
   if (!entry) bad(input, t('empty string'));
 
@@ -96,16 +206,25 @@ export function parseDepString(input: string, defaultHost = IMPLEMENTATION_DEFAU
   const main = hashAt === -1 ? entry : entry.slice(0, hashAt);
   const ref = hashAt === -1 ? undefined : entry.slice(hashAt + 1);
 
-  const urlMatch = /^(https:\/\/|http:\/\/|ssh:\/\/git@)([^/:]+)(?::(\d+))?\/(.+)$/.exec(main);
+  if (/^https?:\/\/[^/@]*:[^/@]*@/.test(main))
+    bad(entry, t('leave the password out of the address: git uses the one saved on this computer'));
+  // The "Clone" button of Bitbucket and Azure DevOps puts the account name before the host.
+  const urlMatch =
+    /^(https:\/\/(?:[^/:@]+@)?|http:\/\/(?:[^/:@]+@)?|ssh:\/\/git@)([^/:@]+)(?::(\d+))?\/(.+)$/.exec(main);
   if (urlMatch) {
     const scheme = urlMatch[1]!;
-    const form: UrlForm = scheme === 'https://' ? 'https' : scheme === 'http://' ? 'http' : 'ssh';
+    const form: UrlForm = scheme.startsWith('https://')
+      ? 'https'
+      : scheme.startsWith('http://')
+        ? 'http'
+        : 'ssh';
     const port = urlMatch[3] ? Number(urlMatch[3]) : undefined;
-    return finishGit(entry, form, urlMatch[2]!, port, urlMatch[4]!.split('/'), ref);
+    const segments = urlMatch[4]!.replace(/\/+$/, '').split('/');
+    return finishGit(entry, form, urlMatch[2]!, port, segments, ref, whole);
   }
   const scpMatch = /^git@([^/:]+)[:/](.+)$/.exec(main);
   if (scpMatch) {
-    return finishGit(entry, 'scp', scpMatch[1]!, undefined, scpMatch[2]!.split('/'), ref);
+    return finishGit(entry, 'scp', scpMatch[1]!, undefined, scpMatch[2]!.split('/'), ref, whole);
   }
   if (main.includes('://') || main.includes('@')) bad(entry, t('unrecognised URL form'));
 
@@ -113,9 +232,9 @@ export function parseDepString(input: string, defaultHost = IMPLEMENTATION_DEFAU
   if (segments.some((s) => s.length === 0)) bad(entry, t('empty segment'));
   // Shorthand with a host: the first segment is a domain name (contains a dot).
   if (segments.length >= 3 && segments[0]!.includes('.') && HOST_RE.test(segments[0]!)) {
-    return finishGit(entry, 'shorthand', segments[0]!, undefined, segments.slice(1), ref);
+    return finishGit(entry, 'shorthand', segments[0]!, undefined, segments.slice(1), ref, whole);
   }
-  return finishGit(entry, 'shorthand', defaultHost, undefined, segments, ref);
+  return finishGit(entry, 'shorthand', defaultHost, undefined, segments, ref, whole);
 }
 
 function asStringList(value: unknown, entryLabel: string, field: string): string[] | undefined {
@@ -144,7 +263,8 @@ export function parseDepEntry(entry: unknown, defaultHost = IMPLEMENTATION_DEFAU
   } else if (typeof o.git === 'string') {
     if (o.git === 'parent')
       bad(label, t('"git: parent" is only valid in a transitive package (not supported in v0.1)'));
-    ref = parseDepString(o.git, defaultHost);
+    // With `path`, `git` is the address of the repository alone.
+    ref = parseAddress(o.git, defaultHost, typeof o.path === 'string' && o.path !== '');
     if (ref.kind !== 'git') bad(label, t('"git" must point to a repository'));
     if (typeof o.path === 'string' && o.path) {
       const p = o.path.replace(/^\/+|\/+$/g, '');
@@ -196,36 +316,58 @@ export function depIdentity(ref: DepRef): string {
 export function canonicalDepString(ref: DepRef, defaultHost = IMPLEMENTATION_DEFAULT_HOST): string {
   if (ref.kind === 'local') return ref.localPath!;
   if (ref.kind === 'registry') return ref.registryId!;
-  const simple =
-    (ref.form === 'shorthand' || ref.form === 'https' || ref.form === 'scp') && ref.port === undefined;
-  let base: string;
-  if (simple) {
-    base =
-      ref.host === defaultHost.toLowerCase()
-        ? `${ref.owner}/${ref.repo}`
-        : `${ref.host}/${ref.owner}/${ref.repo}`;
-  } else {
-    const scheme = ref.form === 'http' ? 'http://' : ref.form === 'ssh' ? 'ssh://git@' : 'https://';
-    base = `${scheme}${ref.host}${ref.port ? `:${ref.port}` : ''}/${ref.owner}/${ref.repo}`;
-  }
+  let base = repositoryString(ref, defaultHost, ref.virtualPath !== undefined);
   if (ref.virtualPath) base += `/${ref.virtualPath}`;
   if (ref.ref) base += `#${ref.ref}`;
   return base;
 }
 
+/**
+ * Written form of the repository of a reference. Where only `.git` tells its end (a GitLab subgroup,
+ * or a folder on a host whose repositories may be deep), it is kept. `followed`: a folder comes after.
+ */
+export function repositoryString(
+  ref: DepRef,
+  defaultHost = IMPLEMENTATION_DEFAULT_HOST,
+  followed = true,
+): string {
+  const host = ref.host!;
+  const known = TWO_LEVEL_HOSTS.has(host) || isAzure(host) || ref.owner!.split('/').includes('_git');
+  const mark = !known && !ref.unsure && (followed || ref.owner!.includes('/')) ? '.git' : '';
+  const place = `${ref.owner}/${ref.repo}${mark}`;
+  if (ref.form !== 'http' && ref.form !== 'ssh' && ref.port === undefined)
+    return host === defaultHost.toLowerCase() ? place : `${host}/${place}`;
+  const scheme = ref.form === 'http' ? 'http://' : ref.form === 'ssh' ? 'ssh://git@' : 'https://';
+  return `${scheme}${host}${ref.port ? `:${ref.port}` : ''}/${place}`;
+}
+
+/** Whether a tool that follows the spec to the letter needs `path:` apart to read this reference. */
+export const needsPathApart = (ref: DepRef): boolean =>
+  ref.virtualPath !== undefined && repositoryString(ref).endsWith('.git');
+
 /** git clone URL matching the reference. */
 export function cloneUrl(ref: DepRef): string {
   if (ref.kind !== 'git') throw new AhubError('INTERNAL', t('cloneUrl: not a git reference'));
-  const hostPort = `${ref.host}${ref.port ? `:${ref.port}` : ''}`;
+  const host = ref.host!;
+  const hostPort = `${host}${ref.port ? `:${ref.port}` : ''}`;
+  const place = `${ref.owner}/${ref.repo}`;
+  if (isAzure(host)) {
+    const [org, project] = ref.owner!.split('/').map(encodeURIComponent);
+    const repo = encodeURIComponent(ref.repo!);
+    if (ref.form === 'ssh' || ref.form === 'scp') return `git@ssh.dev.azure.com:v3/${org}/${project}/${repo}`;
+    return `https://${hostPort}/${host === 'dev.azure.com' ? `${org}/` : ''}${project}/_git/${repo}`;
+  }
+  // Azure DevOps installed by a company: the address with `_git`, as it is.
+  const at = place.includes('/_git/') ? place.split('/').map(encodeURIComponent).join('/') : `${place}.git`;
   switch (ref.form) {
     case 'http':
-      return `http://${hostPort}/${ref.owner}/${ref.repo}.git`;
+      return `http://${hostPort}/${at}`;
     case 'ssh':
-      return `ssh://git@${hostPort}/${ref.owner}/${ref.repo}.git`;
+      return `ssh://git@${hostPort}/${at}`;
     case 'scp':
-      return `git@${ref.host}:${ref.owner}/${ref.repo}.git`;
+      return `git@${host}:${at}`;
     default:
-      return `https://${hostPort}/${ref.owner}/${ref.repo}.git`;
+      return `https://${hostPort}/${at}`;
   }
 }
 

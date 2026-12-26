@@ -101,6 +101,17 @@ function withRef(base: string, ref: string | undefined): string {
   return ref ? `${base}#${ref}` : base;
 }
 
+/** The address of a repository, as a folder can follow it: `.git` ends its name where nothing else does. */
+function repositoryAddress(url: string, followed: boolean): string {
+  const bare = url.replace(/\/+$/, '').replace(/\.git$/, '');
+  const [, host = '', place = ''] = /^(?:\w+:\/\/)?(?:[^/@]+@)?([^/:]+)(?::\d+)?[/:](.+)$/.exec(bare) ?? [];
+  const known =
+    /^(github\.com|bitbucket\.org|.+\.azure\.com|.+\.visualstudio\.com)$/i.test(host) ||
+    `/${place}`.includes('/_git/') ||
+    !/^(\w+:\/\/|git@)/.test(bare);
+  return known || (!followed && place.split('/').length <= 2) ? bare : `${bare}.git`;
+}
+
 /** Converts the "source" of a marketplace entry into an OpenAPM reference. */
 export function sourceToDep(
   source: unknown,
@@ -129,7 +140,7 @@ export function sourceToDep(
     case 'url':
     case 'git':
     case 'git-subdir': {
-      const url = str(s.url)?.replace(/\.git$/, '');
+      const url = str(s.url) && repositoryAddress(str(s.url)!, Boolean(sub));
       return url ? withRef(sub ? `${url}/${sub}` : url, ref) : undefined;
     }
     case 'local':

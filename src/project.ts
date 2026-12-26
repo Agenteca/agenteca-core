@@ -43,6 +43,7 @@ import {
   readEarlierVersion,
   resolveAll,
   type ResolvedPackage,
+  settleRepository,
 } from './resolver.js';
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
@@ -397,6 +398,8 @@ export async function prepareInstall(
 
   const refresh = new Set<string>();
   for (const ref of req.add ?? []) {
+    // Before it is written: the manifest then says where the repository ends.
+    await settleRepository(ref, ctx.git);
     manifestFile.setApmDependency(ref);
     refresh.add(depIdentity(ref));
   }
@@ -440,6 +443,7 @@ export async function prepareInstall(
         throw new AhubError('NOT_FOUND', t('"{0}" is not a direct dependency of this project', [id]), {
           query: id,
         });
+      await settleRepository(dependency, ctx.git);
       manifestFile.setApmDependency(dependency);
       fresh.add(id);
     }
@@ -966,6 +970,7 @@ export async function inspectPackage(
   opts: { includeText?: boolean } = {},
 ): Promise<PackageInspection> {
   const ref = parseDepString(dep);
+  await settleRepository(ref, ctx.git);
   const manifest = ManifestFile.create({ name: 'inspect' });
   manifest.setApmDependency(ref);
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'ahub-inspect-'));

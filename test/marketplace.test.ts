@@ -44,7 +44,7 @@ describe('marketplaces natifs', () => {
       'acme/marketplace/plugins/review#main',
       'acme/marketplace/plugins/bare#main',
       'acme/gh-plugin#v2.0.0',
-      `https://gitlab.com/acme/mono/tools/sub#${'a'.repeat(40)}`,
+      `https://gitlab.com/acme/mono.git/tools/sub#${'a'.repeat(40)}`,
     ]);
     expect(catalog.entries[0]).toMatchObject({
       description: 'Relecture',
