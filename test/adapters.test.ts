@@ -729,6 +729,7 @@ describe('adaptateur Junie', () => {
     const res = ADAPTERS.junie(
       {
         layout: 'apm_package',
+        packageType: 'apm_package',
         name: 'demo',
         skills: [],
         agents: [],

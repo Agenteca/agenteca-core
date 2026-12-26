@@ -3,7 +3,16 @@ import path from 'node:path';
 import semver from 'semver';
 import { cloneUrl, type DepRef, depIdentity, isVirtualFile } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
-import { copyCommit, type GitOptions, lsRemote, materialize, type RemoteRefs, treeSha256 } from './git.js';
+import {
+  copyCommit,
+  type GitOptions,
+  licenseAmong,
+  lsRemote,
+  materialize,
+  nearestLicense,
+  type RemoteRefs,
+  treeSha256,
+} from './git.js';
 import { envelope, sha256Hex } from './hash.js';
 import type { LockEntry } from './lockfile.js';
 import type { Manifest } from './manifest.js';
@@ -48,6 +57,7 @@ export interface ResolvedPackage {
   /** Canonical hash of the whole repository, when it is there. */
   treeSha256?: string;
   localPath?: string;
+  /** Hash of the files of a local package. */
   contentHash?: string;
   dir: string;
   content: PackageContent;
@@ -316,7 +326,8 @@ async function resolveGit(
 
   if (lockMatches && !refreshed) {
     pkg.commit = lock!.resolved_commit!;
-    if (lock!.resolved_ref !== undefined) pkg.resolvedRef = lock!.resolved_ref;
+    // Only what the manifest asks for: up to 0.8.2 the lockfile had the default branch when it asks nothing.
+    if (ref.ref) pkg.resolvedRef = lock!.resolved_ref ?? ref.ref;
     if (lock!.constraint !== undefined) pkg.constraint = lock!.constraint;
     if (lock!.resolved_tag !== undefined) pkg.resolvedTag = lock!.resolved_tag;
     if (lock!.resolved_at !== undefined) pkg.resolvedAt = lock!.resolved_at;
@@ -352,7 +363,6 @@ async function resolveGit(
       if (!refs.head)
         throw new AhubError('RESOLUTION_FAILED', t('{0}: the repository has no default branch', [identity]));
       pkg.commit = refs.head;
-      if (refs.defaultBranch) pkg.resolvedRef = refs.defaultBranch;
     } else {
       const commit = refs.tags.get(ref.ref!) ?? refs.branches.get(ref.ref!);
       if (!commit)
@@ -427,7 +437,9 @@ async function readAtCommit(
 
   if (!ref.virtualPath || !isVirtualFile(ref.virtualPath)) {
     const dir = ref.virtualPath ? path.join(repoDir, ...ref.virtualPath.split('/')) : repoDir;
-    return { dir, content: await readPackage(dir, packageShortName(ref)) };
+    const content = await readPackage(dir, packageShortName(ref));
+    await carryLicenses(content, gitDir, commit, ref.virtualPath);
+    return { dir, content };
   }
   // Single-file virtual package (req-mf-008): rebuilt as a minimal package.
   const base = path.posix.basename(ref.virtualPath);
@@ -448,6 +460,32 @@ async function readAtCommit(
       content.description = description.trim().slice(0, 1024);
   }
   return { dir, content };
+}
+
+/**
+ * A skill copied out of its repository takes along the license that covers it, when that file is not
+ * in its own folder. The apm tool does the same: without the file, it takes the skill for another one.
+ */
+async function carryLicenses(
+  content: PackageContent,
+  gitDir: string,
+  commit: string,
+  packageFolder = '.',
+): Promise<void> {
+  const known = new Map<string, ReturnType<typeof nearestLicense>>();
+  for (const skill of content.skills) {
+    if (skill.sourceDir === '.' && packageFolder === '.') continue;
+    if (licenseAmong(skill.files.map((f) => f.relPath))) continue;
+    const above = path.posix.dirname(path.posix.join(packageFolder, skill.sourceDir));
+    if (!known.has(above)) known.set(above, nearestLicense(gitDir, commit, above));
+    const license = await known.get(above)!;
+    if (!license) continue;
+    const { name, bytes } = license;
+    skill.files.push({ relPath: name, bytes, executable: false });
+    const relPath = path.posix.join(skill.sourceDir, name);
+    if (!content.sourceFiles.some((f) => f.relPath === relPath))
+      content.sourceFiles.push({ relPath, bytes, executable: false });
+  }
 }
 
 /**

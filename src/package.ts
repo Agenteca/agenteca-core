@@ -52,8 +52,19 @@ export interface HookPrimitive {
   raw: Buffer;
 }
 
+/** `package_type` of the lockfile, under the names of the apm tool: it restores a package from them. */
+export type PackageType =
+  | 'apm_package'
+  | 'hybrid'
+  | 'skill_bundle'
+  | 'agent_plugin'
+  | 'marketplace_plugin'
+  | 'claude_skill'
+  | 'hook_package';
+
 export interface PackageContent {
   layout: PackageLayout;
+  packageType: PackageType;
   name: string;
   version?: string;
   description?: string;
@@ -354,7 +365,7 @@ async function readHooks(
 }
 
 /** Converts a plugin `mcpServers` block (Claude format) into MCP dependencies. */
-function mcpFromPluginConfig(json: unknown): McpDependency[] {
+function mcpFromPluginConfig(json: unknown, diagnostics: Diagnostic[]): McpDependency[] {
   if (json === null || typeof json !== 'object') return [];
   const root = json as Record<string, unknown>;
   const servers = (root.mcpServers ?? root) as Record<string, unknown>;
@@ -371,6 +382,14 @@ function mcpFromPluginConfig(json: unknown): McpDependency[] {
       if (s.env && typeof s.env === 'object')
         dep.env = Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)]));
     } else if (typeof s.url === 'string') {
+      // Some plugins name a server the reader has to look for: an empty address helps no tool.
+      if (!s.url.trim()) {
+        diagnostics.push({
+          code: 'MCP_ADDRESS_MISSING',
+          message: t('MCP server "{0}": its author gives no address for it; not installed', [name]),
+        });
+        continue;
+      }
       dep.transport = s.type === 'sse' ? 'sse' : 'http';
       dep.url = s.url;
       if (s.headers && typeof s.headers === 'object') {
@@ -437,6 +456,7 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
 
   const content: PackageContent = {
     layout: 'apm_package',
+    packageType: 'apm_package',
     name: manifest?.name ?? fallbackName,
     skills: [],
     agents: [],
@@ -501,9 +521,9 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     content.hooks.push(...(await readHooks(dir, ['hooks'], diagnostics, ['hooks.json'])));
     const mcpJson =
       (await readJson(path.join(dir, '.mcp.json'))) ?? (await readJson(path.join(dir, 'mcp.json')));
-    content.mcp.push(...mcpFromPluginConfig(mcpJson));
+    content.mcp.push(...mcpFromPluginConfig(mcpJson, diagnostics));
     if (pluginJson?.mcpServers && typeof pluginJson.mcpServers === 'object') {
-      content.mcp.push(...mcpFromPluginConfig({ mcpServers: pluginJson.mcpServers }));
+      content.mcp.push(...mcpFromPluginConfig({ mcpServers: pluginJson.mcpServers }, diagnostics));
     }
   } else if (hasSkillsDir && (await readSkillsDir(dir, 'skills', [])).length > 0) {
     content.layout = 'skill_collection';
@@ -522,6 +542,8 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     content.layout = 'hook_package';
     content.hooks.push(...hooks);
   }
+
+  content.packageType = await packageTypeOf(dir, content, { hasApmDir, hasRootSkill, rootPlugin });
 
   content.skills = dedupeByName(content.skills, t('skill'), diagnostics);
   content.agents = dedupeByName(content.agents, t('agent'), diagnostics);
@@ -549,6 +571,36 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     if (content.layout === 'plugin' && (await isFile(p))) add(extra, await readFile(p));
   }
   return content;
+}
+
+const AGENT_PLUGIN_SCHEMAS = 'https://agent-plugins.org/schemas/';
+
+/**
+ * The type the apm tool gives to the same folder: its order of precedence is not that of the
+ * layouts above, and it only knows its own names.
+ */
+async function packageTypeOf(
+  dir: string,
+  content: PackageContent,
+  found: { hasApmDir: boolean; hasRootSkill: boolean; rootPlugin: unknown },
+): Promise<PackageType> {
+  const { manifest } = content;
+  const nested = await readdir(path.join(dir, 'skills'), { withFileTypes: true }).catch(() => []);
+  const nestedSkills = nested.some(
+    (e) => e.isDirectory() && existsSync(path.join(dir, 'skills', e.name, 'SKILL.md')),
+  );
+  if (manifest && (found.hasApmDir || manifest.apm.length + manifest.mcp.length > 0)) {
+    if (found.hasRootSkill) return 'hybrid';
+    return nestedSkills ? 'skill_bundle' : 'apm_package';
+  }
+  const schema = (found.rootPlugin as { $schema?: unknown } | undefined)?.$schema;
+  if (typeof schema === 'string' && schema.startsWith(AGENT_PLUGIN_SCHEMAS)) return 'agent_plugin';
+  if (await isDir(path.join(dir, '.claude-plugin'))) return 'marketplace_plugin';
+  for (const folder of ['', '.github/plugin', '.cursor-plugin', '.codex-plugin'])
+    if (await isFile(path.join(dir, folder, 'plugin.json'))) return 'marketplace_plugin';
+  if (found.hasRootSkill) return manifest ? 'hybrid' : 'claude_skill';
+  if (nestedSkills) return 'skill_bundle';
+  return content.layout === 'hook_package' ? 'hook_package' : 'apm_package';
 }
 
 async function readRootSkill(

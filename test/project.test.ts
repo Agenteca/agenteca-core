@@ -38,7 +38,7 @@ import {
 afterAll(cleanupTmp);
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-const validateLock = ajv.compile(officialSchema('lockfile-v0.1.46.schema.json'));
+const validateLock = ajv.compile(officialSchema('lockfile-v0.1.68.schema.json'));
 const validateManifest = ajv.compile(officialSchema('manifest-v0.1.48.schema.json'));
 const ID = 'github.com/acme/demo-pack';
 const dep = (s: string) => parseDepString(s);
@@ -137,7 +137,8 @@ describe('cycle de vie complet', () => {
     expect(validateLock(lockJs), JSON.stringify(validateLock.errors)).toBe(true);
     const entry = lockJs.dependencies[0];
     expect(entry).toMatchObject({
-      repo_url: ID,
+      host: 'github.com',
+      repo_url: 'acme/demo-pack',
       resolved_commit: v11,
       resolved_ref: '^1.0.0',
       constraint: '^1.0.0',
@@ -360,8 +361,8 @@ describe('cycle de vie complet', () => {
     expect(libPkg.resolvedTag).toBe('v1.5.0');
     const lock = await loadLock(ctx);
     expect(lock!.dependencies.map((d) => [d.repo_url, d.depth])).toEqual([
-      ['github.com/acme/app', 1],
-      ['github.com/acme/lib', 1],
+      ['acme/app', 1],
+      ['acme/lib', 1],
     ]);
 
     // Empty intersection: fails closed.

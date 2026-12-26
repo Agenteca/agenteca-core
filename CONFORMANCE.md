@@ -4,7 +4,7 @@ Specification: <https://microsoft.github.io/apm/specs/openapm-v01/> (working dra
 
 **Statement.** `@agenteca/core` 0.1.0 targets the **Producer** and **Consumer** classes on the subset below. It does not claim full conformance: the specification has 131 "MUST" requirements and only those listed here were assessed. The **Governance** (policies) and **Registry** classes are not implemented.
 
-**Verification.** The manifests and lockfiles produced by the tests are validated against the official JSON schemas (`vendor/openapm/manifest-v0.1.48.schema.json`, `lockfile-v0.1.46.schema.json`). Interoperability with the `apm` tool itself is tested in the `agenteca-cli` repository.
+**Verification.** The manifests and lockfiles produced by the tests are validated against the official JSON schemas (`vendor/openapm/manifest-v0.1.48.schema.json`, `lockfile-v0.1.68.schema.json`). Interoperability with the `apm` tool itself (0.35.0 and 1.0.1) is tested in the `agenteca-cli` repository.
 
 ## Implementation choices to declare (spec §11.2)
 
@@ -16,7 +16,13 @@ Specification: <https://microsoft.github.io/apm/specs/openapm-v01/> (working dra
 | Git submodules in `tree_sha256` | Mode `160000`, hashed on the commit identifier (case not covered by the specification). |
 | Dependency aliases (req-mf-025) | Validated and kept; no effect on placement (no `apm_modules/` folder). |
 | `repo_url` of local packages | `_local/<folder>`, as `apm` writes it. The specification only requires it for git, but `apm` 0.35.0 refuses a lockfile whose local entry has none. |
-| Identity read from a lockfile | `repo_url` with the host (written form, the one of the specification's examples) or without the host and with a separate `host` (form written by `apm`): both designate the same package. |
+| Identity of a lockfile entry | Written as `apm` does: `repo_url` without the host, and `host`. `repo_url` with the host (the specification's examples, and what ahub wrote up to 0.8.2) is read as the same package. |
+| `lockfile_version` | `1` for a new lockfile, `2` with a registry; that of the file is kept otherwise, `4` included. `3` (experimental replacements of `apm`) is refused. |
+| `content_hash` of git packages | Not written: `apm` computes it on its own copy, to which it adds and changes files (generated manifests, resolved symbolic links), and takes another value for tampering. The one it wrote is kept as long as the commit does not change. The commit and `tree_sha256` are what ahub checks. |
+| `package_type` | Names of `apm`: `apm_package`, `hybrid`, `skill_bundle`, `agent_plugin`, `marketplace_plugin`, `claude_skill`, `hook_package`. |
+| License of a skill | When its folder has none, the nearest `LICENSE`, `COPYING` or `NOTICE` above it in the repository is installed next to it, as `apm` does. |
+| `deployments` | Field of `apm`, outside the base set: kept while nothing changes, taken out when files are written or removed. `apm` makes it again from the entries. |
+| `native_plugin` | Field of `apm`: a package it installed as a plugin of a tool is left to it, for that tool. |
 | `mcp_target_servers` | Field of the `apm` tool, outside the specification: written so that `apm` recognises the managed MCP servers. |
 | Vendor extension | `x-ahub` per lockfile entry: targets, and the ownership register of merged configuration files. |
 
@@ -67,7 +73,7 @@ Legend: ✅ implemented and tested · 🟡 partial · ❌ not implemented.
 | req-lk-016 hash envelopes | ✅ | |
 | req-lk-019 informative `name` / `version` | ✅ | |
 | req-lk-020, 021 per-target reconciliation | 🟡 | Owned files and entries are removed when no longer wanted; no per-target "declared elsewhere" logic. |
-| req-lk-022 repository case | ❌ | |
+| req-lk-022 repository case | 🟡 | The lower-case form written by `apm` is recognised; two spellings in a manifest stay two packages. |
 | §5.3 project-specific entry | ❌ | Fields kept, not managed. |
 
 ### Resolution (§7)

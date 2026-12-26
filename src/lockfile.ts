@@ -5,7 +5,9 @@ import { t } from './i18n.js';
 
 export const LOCK_FILE = 'apm.lock.yaml';
 export const LEGACY_LOCK_FILE = 'apm.lock';
-const KNOWN_VERSIONS = ['1', '2'];
+/** 3 is an experiment of the apm tool (replaced sources), outside the base format. */
+const KNOWN_VERSIONS = ['1', '2', '4'] as const;
+export type LockfileVersion = (typeof KNOWN_VERSIONS)[number];
 
 /** Entry merged into a shared configuration file (hooks, MCP). */
 export interface MergedEntryRecord {
@@ -44,6 +46,7 @@ export interface AhubEntryExtension {
 /** Dependency entry of the lockfile (spec §5.2). Unknown fields are kept. */
 export interface LockEntry {
   repo_url?: string;
+  materialization_repo_url?: string;
   alias?: string;
   host?: string;
   port?: number;
@@ -68,12 +71,16 @@ export interface LockEntry {
   resolved_tag?: string;
   resolved_at?: string;
   declared_license?: string;
+  /** The apm tool installed the package as a plugin of these tools, not as files: it alone can change it. */
+  native_plugin?: unknown;
+  native_declared?: string[];
   'x-ahub'?: AhubEntryExtension;
   [key: string]: unknown;
 }
 
 export interface Lockfile {
-  lockfile_version: '1' | '2';
+  /** Version 4 has the fields of the earlier ones: only the way `content_hash` is computed differs. */
+  lockfile_version: LockfileVersion;
   generated_at?: string;
   apm_version?: string;
   dependencies: LockEntry[];
@@ -145,9 +152,13 @@ export function entryIdentity(entry: LockEntry): string {
  * (`repo_url: owner/repo`, `host: github.com`): both forms are read.
  */
 export function canonicalRepoUrl(entry: LockEntry): string {
-  const repo = String(entry.repo_url);
+  // apm writes the name of a GitHub repository in lower case, and keeps the one of the manifest apart.
+  const declared = String(entry.materialization_repo_url ?? '');
+  const recorded = String(entry.repo_url);
+  const repo = declared.toLowerCase() === recorded.toLowerCase() ? declared : recorded;
   const first = repo.split('/')[0] ?? '';
-  if (first.includes('.') || first === '_local') return repo;
+  // A group of GitLab may have a dot in its name: with a host apart, only that host is one.
+  if (first === '_local' || (entry.host ? first === entry.host : first.includes('.'))) return repo;
   return `${entry.host ?? 'github.com'}/${repo}`;
 }
 
@@ -166,7 +177,7 @@ export function parseLockfile(text: string, file = LOCK_FILE): Lockfile {
   }
   const lock = data as Lockfile;
   const version = String(lock.lockfile_version ?? '');
-  if (!KNOWN_VERSIONS.includes(version)) {
+  if (!(KNOWN_VERSIONS as readonly string[]).includes(version)) {
     // req-lk-004: refuse, offering the two ways out.
     invalid(
       file,
@@ -176,7 +187,7 @@ export function parseLockfile(text: string, file = LOCK_FILE): Lockfile {
       ),
     );
   }
-  lock.lockfile_version = version as '1' | '2';
+  lock.lockfile_version = version as LockfileVersion;
   if (!Array.isArray(lock.dependencies)) invalid(file, t('"dependencies" must be a list (req-lk-001)'));
   for (const entry of lock.dependencies) {
     if (entry === null || typeof entry !== 'object') invalid(file, t('invalid dependency entry'));
@@ -215,10 +226,8 @@ function ordered(obj: Record<string, unknown>, order: string[]): Record<string, 
  * (`repo_url`, `virtual_path`), version never downgraded (req-lk-002).
  */
 export function serializeLockfile(lock: Lockfile, previous?: Lockfile): string {
-  const version =
-    previous?.lockfile_version === '2' || lock.dependencies.some((d) => d.source === 'registry')
-      ? '2'
-      : lock.lockfile_version;
+  const needed = lock.dependencies.some((d) => d.source === 'registry') ? '2' : '1';
+  const version = [needed, lock.lockfile_version, previous?.lockfile_version ?? '1'].sort().pop()!;
   const deps = [...lock.dependencies]
     .sort((a, b) => {
       const ka = `${a.repo_url ?? `~${a.local_path ?? ''}`}\u0000${a.virtual_path ?? ''}`;

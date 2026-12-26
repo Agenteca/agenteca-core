@@ -378,6 +378,42 @@ export async function materialize(
   }
 }
 
+const LICENSE_NAMES = [/^LICENSE$/i, /^LICENSE\../i, /^COPYING$/i, /^NOTICE$/i];
+
+/** The license among file names, `LICENSE` before `LICENSE.txt`, `COPYING` and `NOTICE`. */
+export function licenseAmong(names: string[]): string | undefined {
+  for (const re of LICENSE_NAMES) {
+    const found = names.filter((n) => re.test(n)).sort()[0];
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The license that covers a folder of a commit: the one it holds, or that of the nearest folder above.
+ * Undefined when there is none, or when a partial copy lacks it and the repository cannot be reached.
+ */
+export async function nearestLicense(
+  gitDir: string,
+  commit: string,
+  folder: string,
+): Promise<{ name: string; bytes: Buffer } | undefined> {
+  try {
+    for (let at = folder; ; at = path.posix.dirname(at)) {
+      const tree = at === '.' ? commit : `${commit}:${at}`;
+      const out = await git(['--git-dir', gitDir, 'ls-tree', '-z', '--full-tree', tree]);
+      const files = new Map(
+        [...out.matchAll(/(?:^|\0)100\d+ blob ([0-9a-f]{40})\t([^\0]+)/g)].map((m) => [m[2]!, m[1]!]),
+      );
+      const name = licenseAmong([...files.keys()]);
+      if (name) return { name, bytes: (await readBlobs(gitDir, [files.get(name)!])).get(files.get(name)!)! };
+      if (at === '.') return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads a batch of blobs with a single `git cat-file --batch` process. */
 function readBlobs(gitDir: string, oids: string[]): Promise<Map<string, Buffer>> {
   return new Promise((resolve, reject) => {

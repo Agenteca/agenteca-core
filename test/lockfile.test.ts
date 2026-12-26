@@ -13,7 +13,7 @@ import {
 import { officialSchema } from './helpers.js';
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-const validateLock = ajv.compile(officialSchema('lockfile-v0.1.46.schema.json'));
+const validateLock = ajv.compile(officialSchema('lockfile-v0.1.68.schema.json'));
 const SHA = 'a1b2c3d4e5f6789012345678901234567890abcd';
 const H = `sha256:${'0'.repeat(64)}`;
 

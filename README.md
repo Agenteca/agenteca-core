@@ -2,9 +2,9 @@
 
 TypeScript library of Agenteca: it reads AI agent packages from git repositories and deploys them into Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Antigravity, CodeBuddy, DeepSeek Harness, Gemini CLI, Junie (JetBrains), Kimi Code, Mistral Vibe, Qoder, Qwen Code, TRAE and ZCode.
 
-It implements the **OpenAPM v0.1** format (`apm.yml`, `apm.lock.yaml`) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
+It implements the **OpenAPM** format (`apm.yml`, `apm.lock.yaml`; v0.1, and the lockfile of v1.0) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
-> Status: 0.8.2. OpenAPM itself is a working draft (0.x): the format may change.
+> Status: 0.8.3. The API may change until 1.0; OpenAPM itself reached 1.0 in December 2026.
 
 ## What it does
 

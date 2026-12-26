@@ -30,6 +30,7 @@ const ALSO_READ: Partial<Record<Target, Partial<Record<Scope, string[]>>>> = {
 
 const PROBE: PackageContent = {
   layout: 'skill_bundle',
+  packageType: 'claude_skill',
   name: 'probe',
   skills: [
     {
@@ -78,7 +79,9 @@ export interface FoundSkill {
 function directOf(entry: LockEntry, lock: Lockfile): LockEntry {
   let current = entry;
   for (let i = 0; i < 50 && (current.depth ?? 1) > 1 && current.resolved_by; i++) {
-    const parent = lock.dependencies.find((e) => entryIdentity(e) === current.resolved_by);
+    // The apm tool leaves out the host of GitHub.
+    const by = current.resolved_by;
+    const parent = lock.dependencies.find((e) => [by, `github.com/${by}`].includes(entryIdentity(e)));
     if (!parent) break;
     current = parent;
   }

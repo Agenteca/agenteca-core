@@ -39,10 +39,11 @@ import {
   type ResolvedPackage,
 } from './resolver.js';
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
+import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.8.1';
+export const AHUB_VERSION = '0.8.3';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -370,8 +371,18 @@ export async function prepareInstall(
     manifestFile.setApmDependency(ref);
     refresh.add(depIdentity(ref));
   }
+  // By the name the lockfile gives too: it is the one listed, and apm names a single file its own way.
+  const direct = (query: string): DepRef | undefined => {
+    const found = manifestFile.findDependency(query);
+    if (found) return found;
+    const ids = new Set(
+      (previousLock?.dependencies ?? []).filter((e) => e.name === query).map((e) => entryIdentity(e)),
+    );
+    const deps = manifestFile.manifest.apm.filter((d) => ids.has(depIdentity(d)));
+    return deps.length === 1 ? deps[0] : undefined;
+  };
   for (const query of req.remove ?? []) {
-    const dep = manifestFile.findDependency(query);
+    const dep = direct(query);
     if (!dep)
       throw new AhubError('NOT_FOUND', t('"{0}" is not a direct dependency of this project', [query]), {
         query,
@@ -382,7 +393,7 @@ export async function prepareInstall(
   if (req.update === 'all') refreshAll = true;
   else {
     for (const query of req.update ?? []) {
-      const dep = manifestFile.findDependency(query);
+      const dep = direct(query);
       if (!dep)
         throw new AhubError('NOT_FOUND', t('"{0}" is not a direct dependency of this project', [query]), {
           query,
@@ -425,6 +436,19 @@ export async function prepareInstall(
         : selectTargets(ctx, undefined, manifest.targets, diagnostics);
   const locked = new Map<string, LockEntry>();
   for (const e of previousLock?.dependencies ?? []) locked.set(entryIdentity(e), e);
+  // Plugins that apm put in place: nothing here could update or remove them.
+  const ofApm = new Set([...locked].filter(([, e]) => e.native_plugin).map(([id]) => id));
+  const leaveToApm = (id: string): void => {
+    if (!ofApm.has(id)) return;
+    throw new AhubError(
+      'UNSUPPORTED',
+      t('"{0}" was installed as a plugin by the apm tool: use apm to update or remove it', [
+        locked.get(id)?.name ?? id,
+      ]),
+      { identity: id },
+    );
+  };
+  refresh.forEach(leaveToApm);
 
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'ahub-work-'));
   try {
@@ -434,7 +458,11 @@ export async function prepareInstall(
       home: ctx.home,
       workDir,
       locked,
-      refresh: refreshAll ? 'all' : refresh,
+      refresh: !refreshAll
+        ? refresh
+        : ofApm.size === 0
+          ? 'all'
+          : new Set([...locked.keys(), ...manifest.apm.map(depIdentity)].filter((id) => !ofApm.has(id))),
       ...(ctx.now ? { now: ctx.now } : {}),
       ...(req.frozen ? { frozen: true } : {}),
     });
@@ -472,9 +500,12 @@ export async function prepareInstall(
       const prev = locked.get(pkg.identity);
       const change: PackageReport['change'] = !prev
         ? 'added'
-        : prev.resolved_commit !== pkg.commit || prev.content_hash !== pkg.contentHash
+        : prev.resolved_commit !== pkg.commit ||
+            (pkg.source === 'local' && prev.content_hash !== pkg.contentHash)
           ? 'updated'
           : 'unchanged';
+      if (change !== 'unchanged') leaveToApm(pkg.identity);
+      if (prev?.native_plugin) pkgTargets = pkgTargets.filter((x) => !prev.native_declared?.includes(x));
       const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
       const packageOps: PackageOps = {
         identity: pkg.identity,
@@ -496,6 +527,14 @@ export async function prepareInstall(
         executables.push(...res.executables.map((e) => ({ ...e, package: pkg.identity, alreadyInstalled })));
         diagnostics.push(...res.diagnostics);
       }
+      // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
+      // version that is as recorded stays as it is: apm takes ours for an edit made by hand.
+      if (previousLock?.apm_version && change === 'unchanged')
+        for (const op of packageOps.files) {
+          const recorded = prev?.deployed_file_hashes?.[op.path];
+          const onDisk = recorded && (await readFile(path.join(ctx.root, op.path)).catch(() => undefined));
+          if (onDisk && fileHash(onDisk) === recorded) op.bytes = onDisk;
+        }
       if (
         change !== 'unchanged' &&
         pkgTargets.length > 0 &&
@@ -545,6 +584,7 @@ export async function prepareInstall(
     const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock));
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
+    removedPackages.forEach(leaveToApm);
     const manifestText = manifestFile.toString();
     const namedIds = new Set([...refresh, ...gifts.keys()]);
     const concerned = new Set<string>(
@@ -605,6 +645,22 @@ export interface InstallResult extends ApplyResult {
   lockfile: Lockfile;
 }
 
+/** What the apm tool records about the files of one commit: no longer true for another. */
+const APM_COMMIT_FIELDS = [
+  'carried_licenses',
+  'exec_allowed_types',
+  'exec_status',
+  'package_targets',
+  'skill_paths',
+];
+
+/** The files and MCP servers of each package, in a form to compare. */
+const ownership = (lock: Lockfile): string =>
+  stableStringify([
+    lock.dependencies.map((e) => [entryIdentity(e), e.deployed_file_hashes ?? {}]).sort(),
+    lock.mcp_target_servers ?? {},
+  ]);
+
 /** Applies a prepared installation, then writes the manifest and the lockfile. */
 export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}): Promise<InstallResult> {
   const { ctx } = p;
@@ -644,7 +700,10 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       const record = p.internal.prepared.records.get(pkg.identity)!;
       const report = p.packages.find((r) => r.identity === pkg.identity)!;
       // Unknown fields of the previous entry are kept (req-lk-011).
-      const entry: LockEntry = { ...(prevById.get(pkg.identity) ?? {}) };
+      const prev = prevById.get(pkg.identity);
+      const entry: LockEntry = { ...(prev ?? {}) };
+      const sameCommit = pkg.source === 'git' && prev?.resolved_commit === pkg.commit;
+      if (!sameCommit) for (const k of APM_COMMIT_FIELDS) delete entry[k];
       for (const k of [
         'resolved_ref',
         'resolved_commit',
@@ -667,11 +726,17 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
         delete entry[k];
       }
       if (pkg.source === 'git') {
-        entry.repo_url = pkg.ref.repoUrl!;
+        // Host apart, as the apm tool writes and looks for it.
+        const [host, ...repo] = pkg.ref.repoUrl!.split('/');
+        entry.host = host!;
+        entry.repo_url = repo.join('/');
         if (pkg.ref.port) entry.port = pkg.ref.port;
         if (pkg.resolvedRef !== undefined) entry.resolved_ref = pkg.resolvedRef;
         entry.resolved_commit = pkg.commit!;
         if (!pkg.ref.virtualPath) entry.tree_sha256 = pkg.packageSha256!;
+        // Only apm can write the hash of its own copy of the package, to which it adds and changes files:
+        // it reads none as nothing to check, and another one as tampering.
+        if (sameCommit && prev?.content_hash) entry.content_hash = prev.content_hash;
         if (pkg.constraint) entry.constraint = pkg.constraint;
         if (pkg.resolvedTag) entry.resolved_tag = pkg.resolvedTag;
         if (pkg.resolvedAt) entry.resolved_at = pkg.resolvedAt;
@@ -693,7 +758,7 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       entry.depth = pkg.depth;
       if (pkg.resolvedBy) entry.resolved_by = pkg.resolvedBy;
       if (pkg.isDev) entry.is_dev = true;
-      entry.package_type = pkg.content.layout;
+      entry.package_type = pkg.content.packageType;
       if (pkg.ref.alias) entry.alias = pkg.ref.alias;
       if (pkg.ref.skills) entry.skill_subset = pkg.ref.skills;
       entry.deployed_files = Object.keys(record.files).sort();
@@ -715,10 +780,18 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       }
       lock.dependencies.push(entry);
     }
+    // Servers of the plugins that apm put in place: they stay in its record.
+    const kept = new Set(lock.dependencies.filter((e) => e.native_plugin).map((e) => e.name));
+    const provenance = (previous?.mcp_config_provenance ?? {}) as Record<string, string>;
+    const ofPlugins = Object.keys(provenance).filter((n) => kept.has(provenance[n]!));
+    ofPlugins.forEach((n) => mcpNames.add(n));
+    if (previous?.mcp_config_provenance !== undefined)
+      lock.mcp_config_provenance = Object.fromEntries(ofPlugins.map((n) => [n, provenance[n]]));
+
     if (mcpNames.size > 0) {
       lock.mcp_servers = [...mcpNames].sort();
       lock.mcp_configs = Object.fromEntries(
-        [...mcpNames].sort().map((n) => [n, p.internal.mcpConfigs[n] ?? {}]),
+        [...mcpNames].sort().map((n) => [n, p.internal.mcpConfigs[n] ?? previous?.mcp_configs?.[n] ?? {}]),
       );
       // Read by apm to know which MCP entries are managed, so as not to take them for the user's own.
       lock.mcp_target_servers = Object.fromEntries(
@@ -731,6 +804,11 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       delete lock.mcp_configs;
       delete lock.mcp_target_servers;
     }
+
+    // Second record, by the apm tool, of who owns each file. It is rebuilt from the entries when
+    // absent: better none than one that ignores what was just written or removed.
+    if (previous?.deployments !== undefined && ownership(lock) !== ownership(previous))
+      delete lock.deployments;
 
     await mkdir(path.dirname(ctx.manifestPath), { recursive: true });
     if (p.manifestChanged) await writeFile(ctx.manifestPath, p.manifestText);
@@ -762,7 +840,9 @@ export function listInstalled(lock: Lockfile | undefined): InstalledPackage[] {
       name: e.name ?? entryIdentity(e),
       source: e.source === 'local' ? 'local' : 'git',
       direct: (e.depth ?? 1) === 1,
-      targets: e['x-ahub']?.targets ?? [],
+      targets: [
+        ...new Set([...(e.native_plugin ? (e.native_declared ?? []) : []), ...(e['x-ahub']?.targets ?? [])]),
+      ],
       files: e.deployed_files ?? [],
       mergedFiles: (e['x-ahub']?.merged ?? []).map((m) => m.path),
     };

@@ -5,6 +5,27 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-26
+
+### Added
+
+- The license of a skill is installed next to it. When its folder has none, the nearest `LICENSE`, `COPYING` or `NOTICE` above it in the repository goes along, as the `apm` tool does.
+- `apm.lock.yaml` in version 4, the one `apm` writes since its 1.0: it was refused, so a project where `apm install` had run could no longer be opened. A lockfile keeps its version; a new one is still in version 1.
+- `PackageContent.packageType`: the type of a package under the names of `apm`.
+
+### Changed
+
+- `apm.lock.yaml` is written with the forms `apm` looks for: the host apart from `repo_url`, its names for `package_type`, and `resolved_ref` only when `apm.yml` asks for a version. Lockfiles of earlier versions are still read.
+- In a project where `apm` takes part too, the agents and commands it wrote stay as they are as long as their package does not change.
+- A plugin that `apm` installed as a plugin of Claude Code is left to it: updating or removing it with `ahub` is refused with an explanation, where it would have stayed active.
+
+### Fixed
+
+- After an `apm install` in a project of `ahub`, some skills disappeared: those whose license is not in their folder (29 of the 124 packages of the Agenteca catalog that `apm` accepts).
+- An MCP server whose author left the address empty is no longer written in the configuration of the tools, where it could not work. A warning names it. Thirteen plugins of `anthropics/knowledge-work-plugins` have some, `gmail` and `google calendar` for example.
+- A package recorded by `apm` was reported as updated at each installation.
+- `update` and `remove` accept the name shown in the list of installed packages, also when `apm` or the author of a plugin chose another one than the folder.
+
 ## [0.8.2] - 2026-12-25
 
 ### Changed
