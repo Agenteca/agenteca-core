@@ -52,7 +52,7 @@ import { writesEntries } from './merge.js';
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.9.0';
+export const AHUB_VERSION = '0.10.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */

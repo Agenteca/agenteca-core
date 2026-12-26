@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
 ### Added
 
 - `settleRepository`: finds where the repository ends in an address that does not say it (`gitlab.com/acme/team/skills/pdf`), with the lockfile or by asking the git host. `DepRef.unsure` marks such an address.
