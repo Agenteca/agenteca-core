@@ -166,6 +166,36 @@ export function jsonIsEffectivelyEmpty(text: string, ensured: MergedEntryRecord[
   return Object.keys(obj).every((k) => ensureKeys.has(k));
 }
 
+/**
+ * True if merging these entries would write at least one of them: absent from the file, or there as
+ * `recorded` by an earlier installation and different since. A key the user set to something else is
+ * left alone, so it is not one of them.
+ */
+export function writesEntries(
+  existing: string | undefined,
+  format: 'json' | 'toml',
+  entries: MergedEntryRecord[],
+  recorded: MergedEntryRecord[] = [],
+): boolean {
+  let doc: unknown;
+  try {
+    doc = format === 'json' ? parseJson(existing ?? '').value : parseToml(existing ?? '');
+  } catch {
+    doc = undefined;
+  }
+  return entries.some((entry) => {
+    if (entry.type === 'ensure') return false;
+    const current = getIn(doc, entry.keyPath);
+    if (current === undefined) return true;
+    if (entry.type === 'append')
+      return Array.isArray(current) && !current.some((item) => deepEqual(item, entry.value));
+    if (deepEqual(current, entry.value)) return false;
+    return recorded.some(
+      (r) => r.keyPath.join('\0') === entry.keyPath.join('\0') && deepEqual(current, r.value),
+    );
+  });
+}
+
 // ---------------------------------------------------------------------------
 // TOML: entries live in a delimited block, the rest of the file is never rewritten.
 

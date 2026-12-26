@@ -34,8 +34,9 @@ export interface ExecutableNotice {
   /** Identity of the package that brings it (set by the installation, not by the adapters). */
   package?: string;
   /**
-   * True when the same version of the package already deployed it for this tool: the user
-   * accepted it at an earlier installation, and an interface may show it more discreetly.
+   * True when the same version of the package already deployed it for this tool and it is still in
+   * place: this plan does not write it, and an interface may leave it out. The lockfile alone does not
+   * make it true: that of a project received from someone else names programs that are not there yet.
    */
   alreadyInstalled?: boolean;
 }

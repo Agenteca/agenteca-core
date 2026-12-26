@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-26
+
+### Fixed
+
+- `alreadyInstalled` of an executable item is true only when the hook or the MCP server is still in the files of the tool. It followed the lockfile alone: in a project received from someone else, a plan that wrote these programs for the first time said they were already installed, instead of listing their commands.
+
 ## [0.8.4] - 2026-12-26
 
 ### Added

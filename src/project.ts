@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ADAPTERS, detectTargets } from './adapters/index.js';
-import type { ExecutableNotice, Scope } from './adapters/types.js';
+import type { AdapterResult, ExecutableNotice, Scope } from './adapters/types.js';
 import {
   applyDeploy,
   type ApplyOptions,
@@ -41,10 +41,11 @@ import {
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
+import { writesEntries } from './merge.js';
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.8.4';
+export const AHUB_VERSION = '0.8.5';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -335,6 +336,25 @@ function priorStates(lock: Lockfile | undefined): PriorPackageState[] {
   });
 }
 
+/** Whether the hooks, or the MCP servers, that a package gives a tool are all in its files already. */
+async function holds(
+  root: string,
+  res: AdapterResult,
+  kind: ExecutableNotice['kind'],
+  prev: LockEntry | undefined,
+): Promise<boolean> {
+  const onDisk = (file: string) => readFile(path.join(root, file)).catch(() => undefined);
+  for (const op of kind === 'hook' ? res.files.filter((f) => f.primitive === 'hook') : [])
+    if (!(await onDisk(op.path))?.equals(op.bytes)) return false;
+  for (const op of res.merges) {
+    if (op.kind !== (kind === 'hook' ? 'hooks' : 'mcp')) continue;
+    const recorded = prev?.['x-ahub']?.merged?.find((m) => m.path === op.path)?.entries;
+    if (writesEntries((await onDisk(op.path))?.toString('utf8'), op.format, op.entries, recorded))
+      return false;
+  }
+  return true;
+}
+
 /**
  * Prepares an installation without writing anything: resolution, reading of the packages,
  * security scan, deployment plan. The result is what is shown to
@@ -525,8 +545,17 @@ export async function prepareInstall(
         });
         packageOps.files.push(...res.files);
         packageOps.merges.push(...res.merges);
-        const alreadyInstalled = prevTargets.includes(target);
-        executables.push(...res.executables.map((e) => ({ ...e, package: pkg.identity, alreadyInstalled })));
+        const inPlace = {
+          hook: prevTargets.includes(target) && (await holds(ctx.root, res, 'hook', prev)),
+          mcp: prevTargets.includes(target) && (await holds(ctx.root, res, 'mcp', prev)),
+        };
+        executables.push(
+          ...res.executables.map((e) => ({
+            ...e,
+            package: pkg.identity,
+            alreadyInstalled: inPlace[e.kind],
+          })),
+        );
         diagnostics.push(...res.diagnostics);
       }
       const owner = pkg.ref.repoUrl?.split('/').at(-2);

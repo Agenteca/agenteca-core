@@ -20,6 +20,7 @@ import {
   parseDepString,
   parseYamlSafe,
   prepareInstall,
+  SUPPORTED_TARGETS,
   treeSha256,
   versionsFromTags,
 } from '../src/index.js';
@@ -558,6 +559,41 @@ describe('cycle de vie complet', () => {
     expect(byTarget('codex').length).toBeGreaterThan(0);
     expect(byTarget('codex').some((e) => e.alreadyInstalled)).toBe(false);
     await discardInstall(more);
+  });
+
+  it('counts an executable item as installed only when it is on the disk', async () => {
+    const repo = await gitRepo(demoPackage('1.0.0'), 'v1.0.0');
+    const ctx = await testContext({ [ID]: repo.dir });
+    await install(ctx, { add: [dep('acme/demo-pack')], targets: [...SUPPORTED_TARGETS], initName: 'p' });
+    const items = async (c = ctx) => {
+      const plan = await prepareInstall(c, { frozen: true });
+      await discardInstall(plan);
+      return plan.executables.map((e) => `${e.target} ${e.kind} ${e.alreadyInstalled ? 'installed' : 'new'}`);
+    };
+    const before = await items();
+    expect(new Set(before.map((x) => x.split(' ')[0])).size).toBeGreaterThan(10);
+    expect(before.filter((x) => x.endsWith('new'))).toEqual([]);
+
+    // Someone else's project: the lockfile is there, not what it names.
+    const clone = { ...ctx, root: await tmpDir() };
+    for (const f of ['apm.yml', 'apm.lock.yaml'])
+      await writeFile(path.join(clone.root, f), await readFile(path.join(ctx.root, f)));
+    expect(await items(clone)).toEqual(before.map((x) => x.replace('installed', 'new')));
+
+    // A server of the same name set by the user is left alone: nothing new starts.
+    const mcp = path.join(ctx.root, '.mcp.json');
+    await writeFile(mcp, JSON.stringify({ mcpServers: { 'demo-server': { command: 'mine' } } }));
+    expect(await items()).toEqual(before);
+
+    // Taken out by hand, it would come back.
+    await writeFile(mcp, '{}');
+    await writeFile(path.join(ctx.root, '.codex/config.toml'), '');
+    const again = await items();
+    expect(again.filter((x) => x.startsWith('claude '))).toEqual(
+      before.filter((x) => x.startsWith('claude ')).map((x) => x.replace('mcp installed', 'mcp new')),
+    );
+    expect(again.filter((x) => x.startsWith('codex mcp'))).toEqual(['codex mcp new']);
+    expect(again.filter((x) => /^(cursor|gemini|copilot) /.test(x) && x.endsWith('new'))).toEqual([]);
   });
 
   it('tells which tools a package installs something for, and warns when it installs nothing', async () => {
