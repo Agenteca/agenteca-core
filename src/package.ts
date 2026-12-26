@@ -4,6 +4,7 @@ import path from 'node:path';
 import { packageScripts } from './changes.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { MANIFEST_FILE, type Manifest, ManifestFile, type McpDependency } from './manifest.js';
+import { readShared, type SharedFiles } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 import { t } from './i18n.js';
 
@@ -76,6 +77,8 @@ export interface PackageContent {
   instructions: TextPrimitive[];
   hooks: HookPrimitive[];
   mcp: McpDependency[];
+  /** Files outside of all these that their texts name, to install with them. */
+  shared?: SharedFiles;
   /** Every source file taken into account, for the scan and the preview. */
   sourceFiles: PkgFile[];
   diagnostics: Diagnostic[];
@@ -569,6 +572,11 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
   for (const extra of ['.mcp.json', 'mcp.json', '.claude-plugin/plugin.json', 'plugin.json']) {
     const p = path.join(dir, extra);
     if (content.layout === 'plugin' && (await isFile(p))) add(extra, await readFile(p));
+  }
+  const shared = await readShared(dir, content);
+  if (shared) {
+    content.shared = shared;
+    for (const f of shared.files.values()) add(f.relPath, f.bytes, f.executable);
   }
   return content;
 }

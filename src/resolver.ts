@@ -486,6 +486,10 @@ async function carryLicenses(
     if (!content.sourceFiles.some((f) => f.relPath === relPath))
       content.sourceFiles.push({ relPath, bytes, executable: false });
   }
+  if (content.shared) {
+    const license = await nearestLicense(gitDir, commit, packageFolder);
+    if (license) content.shared.license = { relPath: license.name, bytes: license.bytes, executable: false };
+  }
 }
 
 /**

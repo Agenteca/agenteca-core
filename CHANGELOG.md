@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-26
+
+### Added
+
+- The files that the texts of a package name outside their folder are installed too: `../../CONNECTORS.md` from a skill, `${CLAUDE_PLUGIN_ROOT}/scripts/report.py` from a command, with the files these ones use. They go once per package in `.agents/shared/<publisher>-<package>/`, for all its tools, and the texts name them there. They appear in the plan, are scanned, updated and removed like the rest. Fifteen packages of the Agenteca catalog sent the assistant to files that were not there, `small-business`, `legal` and `code-modernization` for example.
+- `PackageContent.shared`: these files, with what names them.
+
 ## [0.8.3] - 2026-12-26
 
 ### Added

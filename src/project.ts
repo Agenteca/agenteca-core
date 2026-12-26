@@ -41,9 +41,10 @@ import {
 import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
+import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.8.3';
+export const AHUB_VERSION = '0.8.4';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -513,8 +514,9 @@ export async function prepareInstall(
         files: [],
         merges: [],
       };
+      const { content: marked, marks } = markShared(pkg.content);
       for (const target of pkgTargets) {
-        const res = ADAPTERS[target](pkg.content, {
+        const res = ADAPTERS[target](marked, {
           scope: ctx.scope,
           exists: (rel) => existsSync(path.join(ctx.root, rel)),
           packageSlug: slug(pkg.content.name),
@@ -527,6 +529,9 @@ export async function prepareInstall(
         executables.push(...res.executables.map((e) => ({ ...e, package: pkg.identity, alreadyInstalled })));
         diagnostics.push(...res.diagnostics);
       }
+      const owner = pkg.ref.repoUrl?.split('/').at(-2);
+      const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
+      const shared = placeShared(pkg.content, marks, packageOps.files, sharedFolder, ctx.scope);
       // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
       // version that is as recorded stays as it is: apm takes ours for an edit made by hand.
       if (previousLock?.apm_version && change === 'unchanged')
@@ -534,6 +539,22 @@ export async function prepareInstall(
           const recorded = prev?.deployed_file_hashes?.[op.path];
           const onDisk = recorded && (await readFile(path.join(ctx.root, op.path)).catch(() => undefined));
           if (onDisk && fileHash(onDisk) === recorded) op.bytes = onDisk;
+        }
+      // The texts written by apm name its own copy of the package.
+      if (
+        packageOps.files.some((op) =>
+          op.bytes.includes(`/${path.posix.basename(SHARED_FOLDER)}/${sharedFolder}/`),
+        )
+      )
+        packageOps.files.push(...shared);
+      // Taking a package over as a plugin, apm leaves our skills on the disk: what they name stays too.
+      if (prev?.native_plugin && change === 'unchanged')
+        for (const file of prev.deployed_files ?? []) {
+          if (!file.startsWith(`${SHARED_FOLDER}/`) || packageOps.files.some((op) => op.path === file))
+            continue;
+          const bytes = await readFile(path.join(ctx.root, file)).catch(() => undefined);
+          const target = SUPPORTED_TARGETS.find((x) => prev.native_declared?.includes(x));
+          if (bytes && target) packageOps.files.push({ path: file, bytes, primitive: 'skill', target });
         }
       if (
         change !== 'unchanged' &&

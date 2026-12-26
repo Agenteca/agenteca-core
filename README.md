@@ -4,7 +4,7 @@ TypeScript library of Agenteca: it reads AI agent packages from git repositories
 
 It implements the **OpenAPM** format (`apm.yml`, `apm.lock.yaml`; v0.1, and the lockfile of v1.0) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
-> Status: 0.8.3. The API may change until 1.0; OpenAPM itself reached 1.0 in December 2026.
+> Status: 0.8.4. The API may change until 1.0; OpenAPM itself reached 1.0 in December 2026.
 
 ## What it does
 
@@ -98,6 +98,7 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 ## Known limits (v0.1)
 
 - **Hooks with scripts.** A hook whose command points to a script of the package (`${PLUGIN_ROOT}/…`, `./…`) is skipped with a warning. Only inline commands are deployed.
+- **Files named by a skill, an agent, a command or an instruction.** Those of the package are installed in `.agents/shared/`. A path is found when it starts with `./`, `../` or the root of the plugin (`${CLAUDE_PLUGIN_ROOT}/…`); a file of another package, or a path built by a script, is not.
 - **Hooks are not portable.** Event names are translated through a table; an event with no equivalent is skipped with a warning. The data a hook receives differs between tools and is not adapted.
 - **Copilot and hook matchers.** Copilot has no per-tool matcher: a hook with a `matcher` is not deployed there, so that it is not widened to every tool.
 - **Registry MCP servers.** Only self-defined servers (`registry: false`) are deployed.
