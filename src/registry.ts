@@ -136,7 +136,7 @@ const refused = (reg: RegistryConfig, res: Response): AhubError =>
 async function servedEntries(
   reg: RegistryConfig,
   ctx: RegistryContext,
-  filter: { q?: string; collection?: string },
+  filter: { q?: string; collection?: string; choices?: 'all' },
 ): Promise<CatalogEntry[]> {
   const entries: CatalogEntry[] = [];
   // The descriptions in the language of ahub (AHUB_LANG, set by the extensions and the app), when
@@ -181,6 +181,15 @@ async function servedEntries(
         rating.average <= 5
       )
         e.rating = { average: rating.average, count: rating.count };
+      const choice = it.choice as Record<string, unknown> | null | undefined;
+      if (choice && (choice.kind === 'task' || choice.kind === 'app'))
+        e.choice = {
+          kind: choice.kind,
+          ...(typeof choice.label === 'string' && choice.label.trim() ? { label: choice.label.trim() } : {}),
+          ...(typeof choice.brand === 'string' && choice.brand.trim() ? { brand: choice.brand.trim() } : {}),
+          selected: choice.selected !== false,
+          connections: choice.connections !== false,
+        };
       entries.push(e);
     }
     if (!body.items || body.items.length < 100) break;
@@ -195,8 +204,10 @@ export interface Pack {
   title: string;
   description?: string;
   registry: string;
-  /** How many packages it holds. */
+  /** How many packages it installs. */
   count: number;
+  /** How many more it offers, not taken unless named. */
+  offeredCount?: number;
   /** Its page on the web site of the catalog. */
   webUrl?: string;
 }
@@ -219,7 +230,10 @@ export async function loadPacks(reg: RegistryConfig, ctx: RegistryContext): Prom
     const description = text(own?.description) ?? text(it.description);
     const count = it.packageCount;
     if (typeof it.slug !== 'string' || !isPackName(it.slug) || !title) return [];
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return [];
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return [];
+    const all =
+      typeof it.choiceCount === 'number' && Number.isInteger(it.choiceCount) ? it.choiceCount : count;
+    if (Math.max(all, count) < 1) return [];
     return [
       {
         name: it.slug,
@@ -227,19 +241,23 @@ export async function loadPacks(reg: RegistryConfig, ctx: RegistryContext): Prom
         ...(description ? { description } : {}),
         registry: reg.name,
         count,
+        ...(all > count ? { offeredCount: all - count } : {}),
         ...(typeof it.webUrl === 'string' && /^https?:\/\//.test(it.webUrl) ? { webUrl: it.webUrl } : {}),
       },
     ];
   });
 }
 
-/** The packages of a pack, in the order its catalog gives them. */
+/**
+ * The packages of a pack, in the order its catalog gives them: those it installs, and those it only
+ * offers (`choice.selected` false). Servers older than the choices give the first ones alone.
+ */
 export async function loadPack(
   reg: RegistryConfig,
   name: string,
   ctx: RegistryContext,
 ): Promise<RegistryEntry[]> {
-  const entries = await servedEntries(reg, ctx, { collection: name });
+  const entries = await servedEntries(reg, ctx, { collection: name, choices: 'all' });
   return entries.map((e) => ({ ...e, registry: reg.name }));
 }
 

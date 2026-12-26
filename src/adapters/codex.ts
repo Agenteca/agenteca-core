@@ -104,7 +104,8 @@ export const codexAdapter: Adapter = (content, ctx) => {
 
   const mcp = deployableMcp(content.mcp, 'codex');
   r.diagnostics.push(...mcp.diagnostics);
-  r.executables.push(...mcp.executables);
+  // A server over SSE is left out below.
+  r.executables.push(...mcp.executables.filter((e) => e.detail !== 'sse'));
   const entries = [];
   for (const m of mcp.servers) {
     const value: Record<string, unknown> = {};

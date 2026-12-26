@@ -421,6 +421,68 @@ describe('cycle de vie complet', () => {
     ).rejects.toThrowError(/none of the requested skills/);
   });
 
+  it('leaves out the online services of a package when asked, and says which', async () => {
+    const mono = await gitRepo({
+      'sales/.claude-plugin/plugin.json': '{"name":"sales"}',
+      'sales/skills/prepare/SKILL.md': '---\nname: prepare\ndescription: Prepare.\n---\n',
+      'sales/.mcp.json': JSON.stringify({
+        mcpServers: {
+          crm: { type: 'http', url: 'https://crm.example/mcp' },
+          chat: { type: 'http', url: 'https://chat.example/mcp' },
+          calendar: { type: 'http', url: '' },
+          local: { command: 'npx', args: ['-y', 'local-mcp'] },
+        },
+      }),
+      'crm/.claude-plugin/plugin.json': '{"name":"crm"}',
+      'crm/.mcp.json': '{"mcpServers":{"crm":{"type":"http","url":"https://crm.example/mcp"}}}',
+    });
+    const ctx = await testContext({ 'github.com/acme/mono': mono.dir });
+    const servers = async () =>
+      Object.keys(
+        (JSON.parse(await readFile(path.join(ctx.root, '.mcp.json'), 'utf8')) as { mcpServers: object })
+          .mcpServers,
+      ).sort();
+    const without = { ...dep('acme/mono/sales'), connections: false as const };
+    const p = await prepareInstall(ctx, { add: [without], targets: ['claude'], initName: 'p' });
+    expect(p.packages[0]).toMatchObject({
+      leftOut: ['crm', 'chat'],
+      summary: { mcpServers: [{ name: 'local' }] },
+    });
+    // Nothing to say either of a service without an address, which would be left out anyway.
+    expect(p.diagnostics).toEqual([]);
+    await applyInstall(p);
+    expect(await servers()).toEqual(['local']);
+    expect(await readFile(ctx.manifestPath, 'utf8')).toContain('x-ahub:');
+
+    // The manifest keeps the choice: a later install, or an update, does not bring them back.
+    await install(ctx, { update: 'all' });
+    expect(await servers()).toEqual(['local']);
+    // A package that is only a connection keeps it.
+    await install(ctx, { add: [{ ...dep('acme/mono/crm'), connections: false }] });
+    expect(await servers()).toEqual(['crm', 'local']);
+    // Named again without the option, it connects everything; with it, the services go away.
+    await install(ctx, { remove: ['crm'] });
+    await install(ctx, { add: [dep('acme/mono/sales')] });
+    expect(await servers()).toEqual(['chat', 'crm', 'local']);
+    await install(ctx, { add: [without] });
+    expect(await servers()).toEqual(['local']);
+  });
+
+  it('gives its folder as a name to a skill that has none', async () => {
+    const repo = await gitRepo({
+      'skills/first-steps/SKILL.md': '---\ndescription: Begin.\n---\nText.\n',
+      'skills/other/SKILL.md': '---\nname: other\ndescription: Other.\n---\n',
+    });
+    const ctx = await testContext({ 'github.com/acme/kit': repo.dir });
+    await install(ctx, { add: [dep('acme/kit')], targets: ['codex'], initName: 'p' });
+    expect(await readFile(path.join(ctx.root, '.agents/skills/first-steps/SKILL.md'), 'utf8')).toBe(
+      '---\nname: first-steps\ndescription: Begin.\n---\nText.\n',
+    );
+    expect(await readFile(path.join(ctx.root, '.agents/skills/other/SKILL.md'), 'utf8')).toBe(
+      '---\nname: other\ndescription: Other.\n---\n',
+    );
+  });
+
   it('records the hash of the folder of a package, and takes over that of the whole repository', async () => {
     const mono = await gitRepo({
       'one/SKILL.md': '---\nname: one\ndescription: Un.\n---\n',

@@ -30,7 +30,13 @@ import {
 } from './lockfile.js';
 import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
 import { compareUrl, describeChanges, type PackageChanges } from './changes.js';
-import { type PackageContent, type PackageSummary, readPackage, summarizePackage } from './package.js';
+import {
+  type PackageContent,
+  type PackageSummary,
+  readPackage,
+  summarizePackage,
+  withoutConnections,
+} from './package.js';
 import {
   checkOutdated,
   type OutdatedInfo,
@@ -45,7 +51,7 @@ import { writesEntries } from './merge.js';
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.8.5';
+export const AHUB_VERSION = '0.9.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -145,6 +151,8 @@ export interface PackageReport {
   previousCommit?: string;
   targets: Target[];
   summary: PackageSummary;
+  /** Online services the package would connect and that are left out, by name, as the manifest asks. */
+  leftOut?: string[];
   /** What the update changes in the package, when the version installed can still be read. */
   changes?: PackageChanges;
 }
@@ -496,6 +504,7 @@ export async function prepareInstall(
     const mcpConfigs: Record<string, unknown> = {};
 
     const targetsById = new Map<string, Target[]>();
+    const unconnected = new Set<string>();
     for (const pkg of resolved) {
       // A transitive package goes to the tools of the package that brought it in.
       let pkgTargets = (pkg.depth > 1 && pkg.resolvedBy && targetsById.get(pkg.resolvedBy)) || targets;
@@ -503,6 +512,15 @@ export async function prepareInstall(
         pkgTargets = pkgTargets.filter((t) => pkg.ref.targets!.includes(t));
       }
       targetsById.set(pkg.identity, pkgTargets);
+      // Without its online services, neither are those of the packages it brings in.
+      if (
+        pkg.ref.connections === false ||
+        (pkg.depth > 1 && pkg.resolvedBy && unconnected.has(pkg.resolvedBy))
+      )
+        unconnected.add(pkg.identity);
+      const { content, left } = unconnected.has(pkg.identity)
+        ? withoutConnections(pkg.content)
+        : { content: pkg.content, left: [] };
       if (pkg.ref.skills && pkg.ref.skills.length > 0) {
         const available = pkg.content.skills.map((s) => s.name);
         if (!pkg.ref.skills.some((s) => available.includes(s))) {
@@ -534,7 +552,7 @@ export async function prepareInstall(
         files: [],
         merges: [],
       };
-      const { content: marked, marks } = markShared(pkg.content);
+      const { content: marked, marks } = markShared(content);
       for (const target of pkgTargets) {
         const res = ADAPTERS[target](marked, {
           scope: ctx.scope,
@@ -560,7 +578,7 @@ export async function prepareInstall(
       }
       const owner = pkg.ref.repoUrl?.split('/').at(-2);
       const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
-      const shared = placeShared(pkg.content, marks, packageOps.files, sharedFolder, ctx.scope);
+      const shared = placeShared(content, marks, packageOps.files, sharedFolder, ctx.scope);
       // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
       // version that is as recorded stays as it is: apm takes ours for an edit made by hand.
       if (previousLock?.apm_version && change === 'unchanged')
@@ -601,7 +619,7 @@ export async function prepareInstall(
       ops.push(packageOps);
       for (const f of pkg.content.sourceFiles)
         scanInputs.push({ path: `${pkg.content.name}/${f.relPath}`, bytes: f.bytes });
-      for (const m of pkg.content.mcp) if (m.registry === false) mcpConfigs[m.name] = { ...m };
+      for (const m of content.mcp) if (m.registry === false) mcpConfigs[m.name] = { ...m };
 
       const report: PackageReport = {
         identity: pkg.identity,
@@ -611,8 +629,9 @@ export async function prepareInstall(
         direct: pkg.depth === 1,
         change,
         targets: pkgTargets,
-        summary: summarizePackage(pkg.content),
+        summary: summarizePackage(content),
       };
+      if (left.length > 0) report.leftOut = left;
       if (pkg.content.version) report.version = pkg.content.version;
       if (pkg.ref.ref) report.ref = pkg.ref.ref;
       if (pkg.commit) report.commit = pkg.commit;

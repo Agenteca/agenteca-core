@@ -115,7 +115,8 @@ export const junieAdapter: Adapter = (content, ctx) => {
 
   const mcp = deployableMcp(content.mcp, 'junie');
   r.diagnostics.push(...mcp.diagnostics);
-  r.executables.push(...mcp.executables);
+  // A server over SSE is left out below.
+  r.executables.push(...mcp.executables.filter((e) => e.detail !== 'sse'));
   const servers = mcp.servers.filter((m) => {
     if (m.transport !== 'sse') return true;
     r.diagnostics.push({

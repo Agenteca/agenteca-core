@@ -41,6 +41,22 @@ export interface CatalogEntry {
    * its files can be read without cloning the repository.
    */
   apiUrl?: string;
+  /** Its place in the pack that was asked for, when the catalog says it. */
+  choice?: PackChoice;
+}
+
+/** What a package is for in a pack, and whether the pack takes it unless told otherwise. */
+export interface PackChoice {
+  /** `task`: something to have done; `app`: the software to connect to. */
+  kind: 'task' | 'app';
+  /** The task in a few words, or what the software is for, in the language of ahub when known. */
+  label?: string;
+  /** Name of the software, for an `app`. */
+  brand?: string;
+  /** Taken with the pack; the others are offered. */
+  selected: boolean;
+  /** `false`: installed without the online services the package would connect by itself. */
+  connections: boolean;
 }
 
 export interface Catalog {

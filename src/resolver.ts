@@ -258,10 +258,13 @@ async function resolveOnce(
 
     resolved.set(pkg.identity, pkg);
     diagnostics.push(
-      ...pkg.content.diagnostics.map((d) => ({
-        ...d,
-        message: t('{0}: {1}', [pkg.content.name, d.message]),
-      })),
+      ...pkg.content.diagnostics
+        // A service that is left out anyway: that its address is missing changes nothing.
+        .filter((d) => !(req.ref.connections === false && d.code === 'MCP_ADDRESS_MISSING'))
+        .map((d) => ({
+          ...d,
+          message: t('{0}: {1}', [pkg.content.name, d.message]),
+        })),
     );
     for (const child of opts.transitive === false ? [] : (pkg.content.manifest?.apm ?? [])) {
       const childReq: Request = {

@@ -323,7 +323,7 @@ export class ManifestFile {
   /** String form when possible, object form when options (alias, skills, targets) are present. */
   private serializeDep(ref: DepRef): unknown {
     const canonical = canonicalDepString(ref, this.manifest.defaultHost);
-    if (!ref.alias && !ref.skills && !ref.targets) return canonical;
+    if (!ref.alias && !ref.skills && !ref.targets && ref.connections !== false) return canonical;
     const { ref: gitRef, ...rest } = ref;
     const out: Record<string, unknown> =
       ref.kind === 'local'
@@ -333,6 +333,8 @@ export class ManifestFile {
     if (ref.alias) out.alias = ref.alias;
     if (ref.skills) out.skills = ref.skills;
     if (ref.targets) out.targets = ref.targets;
+    // A key of ours, which the OpenAPM tools let through (req-ext-001).
+    if (ref.connections === false) out['x-ahub'] = { connections: false };
     return out;
   }
 

@@ -22,6 +22,11 @@ export interface DepRef {
   alias?: string;
   skills?: string[];
   targets?: string[];
+  /**
+   * `false`: installed without the online services it would connect (`x-ahub: { connections: false }`).
+   * The rest of the package, the programs it runs on the computer included, is installed.
+   */
+  connections?: false;
   /** `id:` entry (REST registry): kept, not resolved in v0.1. */
   registryId?: string;
 }
@@ -171,6 +176,9 @@ export function parseDepEntry(entry: unknown, defaultHost = IMPLEMENTATION_DEFAU
   if (skills) ref.skills = skills;
   const targets = asStringList(o.targets, label, 'targets');
   if (targets) ref.targets = targets;
+  const own = o['x-ahub'];
+  if (own && typeof own === 'object' && (own as Record<string, unknown>).connections === false)
+    ref.connections = false;
   return ref;
 }
 

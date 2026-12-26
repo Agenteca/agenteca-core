@@ -5,6 +5,18 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+### Added
+
+- A dependency can be installed without the online services its package connects by itself: `DepRef.connections: false`, kept in `apm.yml` (`x-ahub: { connections: false }`). Programs of the computer stay, and a package that is only a connection keeps it. The plan names what is left out (`leftOut`).
+- Registries: a pack tells, for each package, whether it is a task or a software to connect to, whether it is taken by default and how it is installed (`PackChoice`), and how many more it offers.
+
+### Fixed
+
+- A skill without a name in its `SKILL.md` gets the name of its folder, instead of being refused.
+- A plan no longer announces, for Codex, OpenCode and Junie, the MCP servers over SSE that these tools cannot use and that are left out.
+
 ## [0.8.5] - 2026-12-26
 
 ### Fixed

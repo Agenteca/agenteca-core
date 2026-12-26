@@ -136,22 +136,41 @@ describe('Agenteca server registries', () => {
               },
               { slug: 'UPPER', title: 'No', packageCount: 2 },
               { slug: 'empty', title: 'No', packageCount: 0 },
+              { slug: 'mobile', title: 'Mobile', packageCount: 0, choiceCount: 5 },
             ],
           }),
           { status },
         );
-      return new Response(JSON.stringify({ items: [{ id: 3, name: 'demo', source: 'acme/demo' }] }));
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 3,
+              name: 'demo',
+              source: 'acme/demo',
+              choice: { kind: 'app', label: ' Payments ', brand: 'Pay', selected: false },
+            },
+            { id: 4, name: 'odd', source: 'acme/odd', choice: { kind: 'other' } },
+          ],
+        }),
+      );
     }) as unknown as typeof fetch;
     const reg = { name: 'agenteca', url: 'https://agenteca.example/', kind: 'server' as const };
     const ctx = { git: { cacheDir: os.tmpdir() }, home: os.tmpdir(), cwd: os.tmpdir(), fetch: fakeFetch };
     expect(await loadPacks(reg, ctx)).toEqual([
       { name: 'writing', title: 'Writing', registry: 'agenteca', count: 2 },
+      { name: 'mobile', title: 'Mobile', registry: 'agenteca', count: 0, offeredCount: 5 },
     ]);
     expect(await loadPack(reg, 'writing', ctx)).toEqual([
-      expect.objectContaining({ name: 'demo', registry: 'agenteca' }),
+      expect.objectContaining({
+        name: 'demo',
+        registry: 'agenteca',
+        choice: { kind: 'app', label: 'Payments', brand: 'Pay', selected: false, connections: true },
+      }),
+      expect.not.objectContaining({ choice: expect.anything() }),
     ]);
     expect(urls.at(-1)).toBe(
-      'https://agenteca.example/api/v1/packages?page=1&pageSize=100&collection=writing',
+      'https://agenteca.example/api/v1/packages?page=1&pageSize=100&collection=writing&choices=all',
     );
     // An older server has none; a folder or a repository neither.
     status = 404;

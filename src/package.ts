@@ -152,6 +152,15 @@ function safeName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.includes('..');
 }
 
+/** The text of a skill, with its folder as `name` when its front matter gives no name at all. */
+function withSkillName(bytes: Buffer, name: string): Buffer {
+  const text = bytes.toString('utf8');
+  const { frontmatter, error } = splitFrontmatter(text, 'SKILL.md');
+  if (error || !frontmatter || (frontmatter.name ?? null) !== null) return bytes;
+  if (!SKILL_NAME_RE.test(name) || 'name' in frontmatter) return bytes;
+  return Buffer.from(text.replace(/^(\uFEFF?---[ \t]*(\r?\n))/, `$1name: ${name}$2`), 'utf8');
+}
+
 async function readSkill(
   dir: string,
   name: string,
@@ -169,6 +178,8 @@ async function readSkill(
   }
   const files = await listFiles(dir, diagnostics);
   const md = files.find((f) => f.relPath === 'SKILL.md')!;
+  // Only Claude Code takes the folder for the name of a skill that gives none: the others skip it.
+  md.bytes = withSkillName(md.bytes, name);
   const { frontmatter, error } = splitFrontmatter(md.bytes.toString('utf8'), `${sourceDir}/SKILL.md`);
   const where = `${sourceDir}/SKILL.md`;
   if (error || !frontmatter) {
@@ -625,6 +636,25 @@ async function readRootSkill(
       : undefined;
   const skillName = fmName ?? name.split('/').pop()!;
   return readSkill(dir, skillName, '.', diagnostics);
+}
+
+/** Whether a connection leads to an online service, rather than to a program run on the computer. */
+export const isOnline = (m: McpDependency): boolean => m.registry === false && m.transport !== 'stdio';
+
+/**
+ * The content without the online services it would connect, and their names. A package that is
+ * nothing but a connection keeps it: that is what it was installed for.
+ */
+export function withoutConnections(content: PackageContent): { content: PackageContent; left: string[] } {
+  const others =
+    content.skills.length +
+    content.agents.length +
+    content.prompts.length +
+    content.instructions.length +
+    content.hooks.length;
+  const left = content.mcp.filter(isOnline).map((m) => m.name);
+  if (others === 0 || left.length === 0) return { content, left: [] };
+  return { content: { ...content, mcp: content.mcp.filter((m) => !isOnline(m)) }, left };
 }
 
 /** Serialisable summary of the content of a package (without the bytes). */
