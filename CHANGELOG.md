@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-27
+
 ### Security
 
 - A file written for it could keep whoever reads a package busy for hours, a server that checks the packages of others first of all: thousands of hidden comments, or a front matter with thousands of keys or lists. The check now takes a time in proportion to the size of the files. A front matter longer than 64 KB is not read, a package with an `apm.yml` larger than 256 KB is refused, and the answer of git is read up to 64 MB.
