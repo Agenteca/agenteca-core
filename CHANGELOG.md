@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Two packages with a skill, a command, an agent or a rule of the same name install together. The one already installed, or else the first, keeps the name; that of the other becomes `<package>-<name>` for all its tools, in its front matter and where its texts mention it (`/setup`, `/kit:setup`, `../setup/`). The names given are recorded in the lockfile (`x-ahub.renamed`), so that they are the same on every computer and never change afterwards. The diagnostic `RENAMED_NOTICE` says them. Files that cannot have another name still stop the installation (`CONFLICT`).
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

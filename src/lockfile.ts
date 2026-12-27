@@ -1,5 +1,6 @@
 import { AhubError } from './errors.js';
 import { normalizeEnvelope } from './hash.js';
+import type { GivenNames } from './names.js';
 import { parseYamlSafe, stringifyYaml } from './yaml.js';
 import { t } from './i18n.js';
 
@@ -41,6 +42,8 @@ export interface AhubEntryExtension {
   tree_sha256?: string;
   targets?: string[];
   merged?: MergedFileRecord[];
+  /** Names given to what the package brings, when another one of the project has the same (`names.ts`). */
+  renamed?: GivenNames;
 }
 
 /** Dependency entry of the lockfile (spec §5.2). Unknown fields are kept. */

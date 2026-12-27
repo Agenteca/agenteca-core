@@ -63,6 +63,8 @@
   "Remove these characters: they are used to hide instructions (\"ASCII smuggling\").": "请删除这些字符：它们被用来隐藏指令（“ASCII smuggling”）。",
   "Save the file again as valid UTF-8.": "请将文件重新保存为有效的 UTF-8。",
   "Sends data to the internet, or contacts an address made only of numbers.": "向互联网发送数据，或连接纯数字地址。",
+  "Some names were already taken, so others are used: {0}, and {1} more.": "部分名称已被占用，因此改用其他名称：{0}，另有 {1} 个。",
+  "Some names were already taken, so others are used: {0}.": "部分名称已被占用，因此改用其他名称：{0}。",
   "Starts a program from the internet without checking it (curl … | sh).": "未经检查就启动来自互联网的程序（curl … | sh）。",
   "Text that you cannot see but that the assistant reads (Unicode \"Tags\" block).": "你看不见、但助手能读到的文字（Unicode“Tags”区块）。",
   "The instructions show how to install a program from the internet (curl … | sh). If your assistant suggests it, accept only if you know this site. Excerpt: \"{0}\"": "说明中介绍了如何安装来自互联网的程序（curl … | sh）。如果助手向你建议，只有在你了解该网站时才接受。摘录：“{0}”",

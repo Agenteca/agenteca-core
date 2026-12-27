@@ -24,7 +24,7 @@ Specification: <https://microsoft.github.io/apm/specs/openapm-v01/> (working dra
 | `deployments` | Field of `apm`, outside the base set: kept while nothing changes, taken out when files are written or removed. `apm` makes it again from the entries. |
 | `native_plugin` | Field of `apm`: a package it installed as a plugin of a tool is left to it, for that tool. |
 | `mcp_target_servers` | Field of the `apm` tool, outside the specification: written so that `apm` recognises the managed MCP servers. |
-| Vendor extension | `x-ahub` per lockfile entry: targets, and the ownership register of merged configuration files. |
+| Vendor extension | `x-ahub` per lockfile entry: targets, the ownership register of merged configuration files, and the names given to what two packages call the same. |
 
 ## Assessed requirements
 

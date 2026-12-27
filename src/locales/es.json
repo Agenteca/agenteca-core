@@ -63,6 +63,8 @@
   "Remove these characters: they are used to hide instructions (\"ASCII smuggling\").": "Elimine estos caracteres: sirven para ocultar instrucciones («ASCII smuggling»).",
   "Save the file again as valid UTF-8.": "Vuelva a guardar el archivo como UTF-8 válido.",
   "Sends data to the internet, or contacts an address made only of numbers.": "Envía datos a internet o contacta con una dirección formada solo por números.",
+  "Some names were already taken, so others are used: {0}, and {1} more.": "Algunos nombres ya estaban ocupados, así que se usan otros: {0} y {1} más.",
+  "Some names were already taken, so others are used: {0}.": "Algunos nombres ya estaban ocupados, así que se usan otros: {0}.",
   "Starts a program from the internet without checking it (curl … | sh).": "Inicia un programa de internet sin comprobarlo (curl … | sh).",
   "Text that you cannot see but that the assistant reads (Unicode \"Tags\" block).": "Texto que tú no ves pero que el asistente lee (bloque Unicode «Tags»).",
   "The instructions show how to install a program from the internet (curl … | sh). If your assistant suggests it, accept only if you know this site. Excerpt: \"{0}\"": "Las instrucciones muestran cómo instalar un programa de internet (curl … | sh). Si tu asistente te lo propone, acepta solo si conoces ese sitio. Extracto: «{0}»",

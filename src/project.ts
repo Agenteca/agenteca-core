@@ -49,6 +49,15 @@ import { type Finding, hasBlocking, scanFiles } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
 import { writesEntries } from './merge.js';
+import {
+  type GivenNames,
+  keptNames,
+  type NamedPackage,
+  newNames,
+  settleNames,
+  withNames,
+  writeNames,
+} from './names.js';
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
@@ -185,6 +194,8 @@ export interface PreparedInstall {
     previousLock?: Lockfile;
     workDir: string;
     mcpConfigs: Record<string, unknown>;
+    /** By package: the names given to what another one has under the same name. */
+    given: Map<string, GivenNames>;
   };
 }
 
@@ -501,7 +512,8 @@ export async function prepareInstall(
     });
     diagnostics.push(...rd);
 
-    const ops: PackageOps[] = [];
+    const works: Array<NamedPackage & { built: AdapterResult; before: GivenNames; report: PackageReport }> =
+      [];
     const reports: PackageReport[] = [];
     const executables: ExecutableNotice[] = [];
     const scanInputs: Array<{ path: string; bytes: Buffer }> = [];
@@ -550,68 +562,63 @@ export async function prepareInstall(
       if (change !== 'unchanged') leaveToApm(pkg.identity);
       if (prev?.native_plugin) pkgTargets = pkgTargets.filter((x) => !prev.native_declared?.includes(x));
       const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
-      const packageOps: PackageOps = {
-        identity: pkg.identity,
-        name: pkg.content.name,
-        files: [],
-        merges: [],
-      };
-      const { content: marked, marks } = markShared(content);
-      for (const target of pkgTargets) {
-        const res = ADAPTERS[target](marked, {
-          scope: ctx.scope,
-          exists: (rel) => existsSync(path.join(ctx.root, rel)),
-          packageSlug: slug(pkg.content.name),
-          ...(req.legacySkillPaths ? { legacySkillPaths: true } : {}),
-          ...(pkg.ref.skills ? { skillSubset: pkg.ref.skills } : {}),
-        });
-        packageOps.files.push(...res.files);
-        packageOps.merges.push(...res.merges);
-        const inPlace = {
-          hook: prevTargets.includes(target) && (await holds(ctx.root, res, 'hook', prev)),
-          mcp: prevTargets.includes(target) && (await holds(ctx.root, res, 'mcp', prev)),
-        };
-        executables.push(
-          ...res.executables.map((e) => ({
-            ...e,
-            package: pkg.identity,
-            alreadyInstalled: inPlace[e.kind],
-          })),
-        );
-        diagnostics.push(...res.diagnostics);
-      }
       const owner = pkg.ref.repoUrl?.split('/').at(-2);
       const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
-      const shared = placeShared(content, marks, packageOps.files, sharedFolder, ctx.scope);
-      // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
-      // version that is as recorded stays as it is: apm takes ours for an edit made by hand.
-      if (previousLock?.apm_version && change === 'unchanged')
-        for (const op of packageOps.files) {
-          const recorded = prev?.deployed_file_hashes?.[op.path];
-          const onDisk = recorded && (await readFile(path.join(ctx.root, op.path)).catch(() => undefined));
-          if (onDisk && fileHash(onDisk) === recorded) op.bytes = onDisk;
+      /** What the package gives its tools, with the names of what it brings. */
+      const build = async (names: GivenNames): Promise<AdapterResult> => {
+        const built: AdapterResult = { files: [], merges: [], executables: [], diagnostics: [] };
+        const { files } = built;
+        const named = withNames(content, names);
+        const { content: marked, marks } = markShared(named);
+        for (const target of pkgTargets) {
+          const res = ADAPTERS[target](marked, {
+            scope: ctx.scope,
+            exists: (rel) => existsSync(path.join(ctx.root, rel)),
+            packageSlug: slug(pkg.content.name),
+            ...(req.legacySkillPaths ? { legacySkillPaths: true } : {}),
+            ...(pkg.ref.skills ? { skillSubset: pkg.ref.skills.map((s) => names.skills?.[s] ?? s) } : {}),
+          });
+          files.push(...res.files);
+          built.merges.push(...res.merges);
+          const inPlace = {
+            hook: prevTargets.includes(target) && (await holds(ctx.root, res, 'hook', prev)),
+            mcp: prevTargets.includes(target) && (await holds(ctx.root, res, 'mcp', prev)),
+          };
+          built.executables.push(
+            ...res.executables.map((e) => ({
+              ...e,
+              package: pkg.identity,
+              alreadyInstalled: inPlace[e.kind],
+            })),
+          );
+          built.diagnostics.push(...res.diagnostics);
         }
-      // The texts written by apm name its own copy of the package.
-      if (
-        packageOps.files.some((op) =>
-          op.bytes.includes(`/${path.posix.basename(SHARED_FOLDER)}/${sharedFolder}/`),
-        )
-      )
-        packageOps.files.push(...shared);
-      // Taking a package over as a plugin, apm leaves our skills on the disk: what they name stays too.
-      if (prev?.native_plugin && change === 'unchanged')
-        for (const file of prev.deployed_files ?? []) {
-          if (!file.startsWith(`${SHARED_FOLDER}/`) || packageOps.files.some((op) => op.path === file))
-            continue;
-          const bytes = await readFile(path.join(ctx.root, file)).catch(() => undefined);
-          const target = SUPPORTED_TARGETS.find((x) => prev.native_declared?.includes(x));
-          if (bytes && target) packageOps.files.push({ path: file, bytes, primitive: 'skill', target });
-        }
-      if (
-        change !== 'unchanged' &&
-        pkgTargets.length > 0 &&
-        packageOps.files.length + packageOps.merges.length === 0
-      ) {
+        const shared = placeShared(named, marks, files, sharedFolder, ctx.scope);
+        // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
+        // version that is as recorded stays as it is: apm takes ours for an edit made by hand.
+        if (previousLock?.apm_version && change === 'unchanged')
+          for (const op of files) {
+            const recorded = prev?.deployed_file_hashes?.[op.path];
+            const onDisk = recorded && (await readFile(path.join(ctx.root, op.path)).catch(() => undefined));
+            if (onDisk && fileHash(onDisk) === recorded) op.bytes = onDisk;
+          }
+        // The texts written by apm name its own copy of the package.
+        if (files.some((op) => op.bytes.includes(`/${path.posix.basename(SHARED_FOLDER)}/${sharedFolder}/`)))
+          files.push(...shared);
+        writeNames(files, content, names);
+        // Taking a package over as a plugin, apm leaves our skills on the disk: what they name stays too.
+        if (prev?.native_plugin && change === 'unchanged')
+          for (const file of prev.deployed_files ?? []) {
+            if (!file.startsWith(`${SHARED_FOLDER}/`) || files.some((op) => op.path === file)) continue;
+            const bytes = await readFile(path.join(ctx.root, file)).catch(() => undefined);
+            const target = SUPPORTED_TARGETS.find((x) => prev.native_declared?.includes(x));
+            if (bytes && target) files.push({ path: file, bytes, primitive: 'skill', target });
+          }
+        return built;
+      };
+      const before = keptNames(prev?.['x-ahub']?.renamed, content, owner);
+      const built = await build(before);
+      if (change !== 'unchanged' && pkgTargets.length > 0 && built.files.length + built.merges.length === 0) {
         diagnostics.push({
           code: 'PACKAGE_NOTHING_TO_INSTALL',
           message: t(
@@ -620,7 +627,6 @@ export async function prepareInstall(
           ),
         });
       }
-      ops.push(packageOps);
       for (const f of pkg.content.sourceFiles)
         scanInputs.push({ path: `${pkg.content.name}/${f.relPath}`, bytes: f.bytes });
       for (const m of content.mcp) if (m.registry === false) mcpConfigs[m.name] = { ...m };
@@ -651,7 +657,45 @@ export async function prepareInstall(
         }
       }
       reports.push(report);
+      const work: (typeof works)[number] = {
+        content,
+        ...(owner ? { owner } : {}),
+        given: before,
+        before,
+        built,
+        files: built.files,
+        held: new Set(prev?.deployed_files),
+        report,
+        build: async (names) => (work.built = await build(names)).files,
+      };
+      works.push(work);
     }
+
+    await settleNames(works);
+    const given = new Map<string, GivenNames>();
+    const renamed: string[] = [];
+    const ops: PackageOps[] = [];
+    for (const { content, built, before, given: names, report } of works) {
+      const { identity, name } = report;
+      ops.push({ identity, name, files: built.files, merges: built.merges });
+      executables.push(...built.executables);
+      diagnostics.push(...built.diagnostics);
+      if (Object.keys(names).length === 0) continue;
+      given.set(identity, names);
+      report.summary = summarizePackage(withNames(content, names));
+      renamed.push(...newNames(names, before));
+    }
+    // The names show in the list of files: a few are enough to understand.
+    const shown = renamed.slice(0, renamed.length > 6 ? 5 : 6).join(', ');
+    const more = renamed.length - 5;
+    if (renamed.length > 0)
+      diagnostics.push({
+        code: 'RENAMED_NOTICE',
+        message:
+          renamed.length > 6
+            ? t('Some names were already taken, so others are used: {0}, and {1} more.', [shown, more])
+            : t('Some names were already taken, so others are used: {0}.', [shown]),
+      });
 
     const findings = scanFiles(scanInputs);
     const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock));
@@ -687,7 +731,7 @@ export async function prepareInstall(
       }),
       manifestText,
       manifestChanged: manifestText !== originalText,
-      internal: { prepared, resolved, workDir, mcpConfigs, ...(previousLock ? { previousLock } : {}) },
+      internal: { prepared, resolved, workDir, mcpConfigs, given, ...(previousLock ? { previousLock } : {}) },
     };
   } catch (e) {
     await rm(workDir, { recursive: true, force: true });
@@ -839,6 +883,8 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
       const ext: NonNullable<LockEntry['x-ahub']> = { targets: report.targets };
       if (pkg.source === 'git' && pkg.ref.virtualPath) ext.tree_sha256 = pkg.packageSha256!;
       if (record.merged.length > 0) ext.merged = record.merged;
+      const renamed = p.internal.given.get(pkg.identity);
+      if (renamed) ext.renamed = renamed;
       entry['x-ahub'] = ext;
       for (const m of record.merged) {
         if (m.kind !== 'mcp') continue;

@@ -78,6 +78,7 @@ An agent is text executed by a model: it is treated as code.
 - **No script is run.** The `scripts:` and `lifecycle:` fields of packages are ignored. Git is called without hooks or prompts, and symbolic links are neutralised.
 - **Nothing is overwritten silently.** A file edited by hand, or present without being managed, blocks the operation until the user agrees for that file.
 - **Shared configuration files** (`settings.json`, `.mcp.json`, `config.toml`…): only the entries of the package are added, then removed; the rest of the file is never rewritten.
+- **Names.** When two packages bring a skill, a command, an agent or a rule of the same name, the first one installed keeps it and that of the other becomes `<package>-<name>`, in its texts too. The lockfile records it.
 - **Hashes.** The canonical hash of each package (`tree_sha256`, under `x-ahub` when the package is a folder of a larger repository) and SHA-256 per deployed file, checked on replay.
 - **Paths.** Any write outside the root, or through a symbolic link, is refused.
 
