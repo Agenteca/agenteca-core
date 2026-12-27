@@ -72,6 +72,9 @@ function redact(text: string): string {
   return text.replace(/(https?:\/\/)[^/@\s]+@/g, '$1***@');
 }
 
+/** A list of 300,000 files takes half of it: a repository made to fill the memory stops there. */
+const MAX_ANSWER = 64 * 1024 * 1024;
+
 export function git(
   args: string[],
   opts: { cwd?: string; env?: Record<string, string>; input?: string } = {},
@@ -80,7 +83,7 @@ export function git(
     const child = execFile(
       'git',
       [...SAFE_CONFIG, ...args],
-      { cwd: opts.cwd, env: gitEnv(opts.env), maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' },
+      { cwd: opts.cwd, env: gitEnv(opts.env), maxBuffer: MAX_ANSWER, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) {
           const detail = redact(String(stderr || err.message).trim())

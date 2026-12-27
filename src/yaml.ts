@@ -1,8 +1,10 @@
-import { type Document, isAlias, isNode, parseDocument, stringify, visit } from 'yaml';
+import { type Document, isAlias, isMap, isNode, isScalar, parseDocument, stringify, visit } from 'yaml';
 import { AhubError, type ErrorCode } from './errors.js';
 import { t } from './i18n.js';
 
 const STD_TAG_PREFIX = 'tag:yaml.org,2002:';
+/** Room that the front matter of a file can take. The longest of 1,977 files of the catalog takes 13 KB. */
+const MAX_FRONT_MATTER = 64 * 1024;
 
 /**
  * Parses a YAML document under OpenAPM's safe subset (req-mf-020):
@@ -18,7 +20,8 @@ export function parseYamlDocument(
     version: '1.2',
     schema: 'core',
     merge: false,
-    uniqueKeys: true,
+    // Checked below: the library compares each key with all the others, which takes hours on a file made for it.
+    uniqueKeys: false,
     prettyErrors: true,
   });
   if (doc.errors.length > 0) {
@@ -41,6 +44,19 @@ export function parseYamlDocument(
         }
         if (node.tag && !node.tag.startsWith(STD_TAG_PREFIX) && node.tag !== '!' && node.tag !== '?') {
           throw new AhubError(code, t('{0}: custom YAML tag refused ({1})', [file, node.tag]), { file });
+        }
+        if (isMap(node)) {
+          const seen = new Set<unknown>();
+          for (const { key } of node.items) {
+            const name = isScalar(key) ? key.value : key;
+            if (seen.has(name))
+              throw new AhubError(
+                code,
+                t('{0}: invalid YAML — {1}', [file, `Map keys must be unique: ${String(name)}`]),
+                { file },
+              );
+            seen.add(name);
+          }
         }
       }
     },
@@ -66,6 +82,12 @@ export function splitFrontmatter(
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);
   if (!m) return { frontmatter: null, body: src };
   const body = src.slice(m[0].length);
+  if (m[1]!.length > MAX_FRONT_MATTER)
+    return {
+      frontmatter: null,
+      body,
+      error: t('the front matter is longer than {0} KB', [MAX_FRONT_MATTER / 1024]),
+    };
   try {
     const data = parseYamlSafe(m[1]!, file, 'PACKAGE_INVALID');
     if (data === null || data === undefined) return { frontmatter: {}, body };

@@ -45,7 +45,7 @@ import {
   type ResolvedPackage,
   settleRepository,
 } from './resolver.js';
-import { type Finding, hasBlocking, scanFiles } from './scan.js';
+import { type Finding, hasBlocking, scanFilesInTurns } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
 import { writesEntries } from './merge.js';
@@ -697,7 +697,7 @@ export async function prepareInstall(
             : t('Some names were already taken, so others are used: {0}.', [shown]),
       });
 
-    const findings = scanFiles(scanInputs);
+    const findings = await scanFilesInTurns(scanInputs);
     const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock));
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
@@ -1030,7 +1030,7 @@ export async function inspectPackage(
     });
     const pkg = packages.find((p) => p.identity === depIdentity(ref)) ?? packages[0]!;
     const inputs = pkg.content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes }));
-    const findings = scanFiles(inputs);
+    const findings = await scanFilesInTurns(inputs);
     const out: PackageInspection = {
       dep: canonicalDepString(ref),
       identity: pkg.identity,
@@ -1116,7 +1116,9 @@ export async function inspectServedPackage(
       if (typeof description === 'string' && description.trim())
         content.description = description.trim().slice(0, 1024);
     }
-    const findings = scanFiles(content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes })));
+    const findings = await scanFilesInTurns(
+      content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes })),
+    );
     const out: PackageInspection = {
       dep: canonicalDepString(ref),
       identity: depIdentity(ref),

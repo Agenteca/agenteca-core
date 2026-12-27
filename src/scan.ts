@@ -219,7 +219,19 @@ const PATTERNS: PatternRule[] = [
   { id: 'AHUB-P006', re: /\bhttps?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\//i },
 ];
 
-const HIDDEN_COMMENT = /<!--([\s\S]*?)-->/g;
+/** Findings kept of one rule in one file, then of a whole package: beyond, they say nothing more. */
+const MAX_OF_A_RULE = 100;
+const MAX_FINDINGS = 2000;
+
+/** The comments of a text, each looked for once: a text made of openings alone takes no longer to read. */
+function* comments(text: string): Generator<{ at: number; body: string }> {
+  for (let at = text.indexOf('<!--'); at !== -1;) {
+    const end = text.indexOf('-->', at + 4);
+    if (end === -1) return;
+    yield { at, body: text.slice(at + 4, end) };
+    at = text.indexOf('<!--', end + 3);
+  }
+}
 const IMPERATIVE =
   /\b(?:you\s+(?:must|should|are|will)|always|never|ignore|execute|run\s+the|send|do\s+not|tu\s+dois|vous\s+devez|toujours|jamais|exécute[zr]?|envoie[zr]?)\b/i;
 
@@ -232,10 +244,22 @@ export function scanFile(input: ScanInput): Finding[] {
   const findings: Finding[] = [];
   const { path: filePath, bytes } = input;
   if (!isProbablyText(bytes)) return findings;
-  const push = (ruleId: string, line: number, column: number, message: string, severity?: Severity): void => {
+  const counts = new Map<string, number>();
+  const push = (
+    ruleId: string,
+    line: number,
+    column: number,
+    message: string,
+    severity: Severity = RULE.get(ruleId)!.severity,
+  ): void => {
+    // What blocks is counted apart: nothing else can take its place.
+    const kind = `${ruleId} ${severity}`;
+    const before = counts.get(kind) ?? 0;
+    if (before >= MAX_OF_A_RULE) return;
+    counts.set(kind, before + 1);
     findings.push({
       ruleId,
-      severity: severity ?? RULE.get(ruleId)!.severity,
+      severity,
       path: filePath,
       line,
       column,
@@ -322,10 +346,11 @@ export function scanFile(input: ScanInput): Finding[] {
   }
 
   if (markdown) {
-    for (const m of textContent.matchAll(HIDDEN_COMMENT)) {
-      const body = m[1] ?? '';
+    let line = 1;
+    let counted = 0;
+    for (const { at, body } of comments(textContent)) {
       if (body.trim().length >= 20 && IMPERATIVE.test(body)) {
-        const line = textContent.slice(0, m.index).split('\n').length;
+        for (; counted < at; counted++) if (textContent[counted] === '\n') line++;
         push(
           'AHUB-P005',
           line,
@@ -340,8 +365,41 @@ export function scanFile(input: ScanInput): Finding[] {
   return findings;
 }
 
+/** Beyond `MAX_FINDINGS`, only what blocks the package is still added, once. Stops after each file. */
+function* scanEach(inputs: ScanInput[]): Generator<void, Finding[]> {
+  const out: Finding[] = [];
+  let blocked = false;
+  for (const input of inputs) {
+    for (const finding of scanFile(input)) {
+      const blocks = finding.severity === 'critical';
+      if (out.length < MAX_FINDINGS || (blocks && !blocked)) out.push(finding);
+      blocked ||= blocks;
+    }
+    yield;
+  }
+  return out;
+}
+
 export function scanFiles(inputs: ScanInput[]): Finding[] {
-  return inputs.flatMap(scanFile);
+  const files = scanEach(inputs);
+  let step = files.next();
+  while (!step.done) step = files.next();
+  return step.value;
+}
+
+/** The same, leaving room between two files for the rest of the program: a server answers the others. */
+export async function scanFilesInTurns(inputs: ScanInput[]): Promise<Finding[]> {
+  const files = scanEach(inputs);
+  let since = performance.now();
+  let step = files.next();
+  while (!step.done) {
+    if (performance.now() - since > 20) {
+      await new Promise((go) => setImmediate(go));
+      since = performance.now();
+    }
+    step = files.next();
+  }
+  return step.value;
 }
 
 export function hasBlocking(findings: Finding[]): boolean {

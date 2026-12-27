@@ -86,6 +86,8 @@ export interface PackageContent {
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_FILES = 2000;
+/** A larger `apm.yml` in a package would hold up whoever reads it: YAML takes seconds for each megabyte. */
+const MAX_MANIFEST_BYTES = 256 * 1024;
 const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 async function isDir(p: string): Promise<boolean> {
@@ -453,6 +455,11 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
   let manifest: Manifest | undefined;
   const manifestPath = path.join(dir, MANIFEST_FILE);
   if (existsSync(manifestPath) && (await isFile(manifestPath))) {
+    if ((await lstat(manifestPath)).size > MAX_MANIFEST_BYTES)
+      throw new AhubError(
+        'PACKAGE_INVALID',
+        t('{0}: larger than {1} KB', [`${fallbackName}/${MANIFEST_FILE}`, MAX_MANIFEST_BYTES / 1024]),
+      );
     manifest = ManifestFile.parse(
       await readFile(manifestPath, 'utf8'),
       `${fallbackName}/${MANIFEST_FILE}`,
