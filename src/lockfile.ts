@@ -1,3 +1,4 @@
+import { type DepRef, depIdentity, spaceRef } from './depref.js';
 import { AhubError } from './errors.js';
 import { normalizeEnvelope } from './hash.js';
 import type { GivenNames } from './names.js';
@@ -67,6 +68,9 @@ export interface LockEntry {
   deployed_files?: string[];
   deployed_file_hashes?: Record<string, string>;
   source?: 'local' | 'registry';
+  /** `source: registry`: where its files come from, and their hash. Used for a private space. */
+  resolved_url?: string;
+  resolved_hash?: string;
   local_path?: string;
   content_hash?: string;
   is_dev?: boolean;
@@ -143,9 +147,24 @@ const ENTRY_ORDER = [
 
 const HASH_FIELDS = ['tree_sha256', 'content_hash', 'resolved_hash'];
 
-/** Identity key of an entry: repository + subpath, or local path. */
+const SPACE_FILES_RE = /^(.+)\/api\/v1\/spaces\/([^/]+)\/extensions\/(\d+)\/files$/;
+
+/** Address of the files of an extension of a private space. */
+export const spaceFilesUrl = (ref: DepRef): string =>
+  `${ref.server}/api/v1/spaces/${ref.space}/extensions/${ref.extension}/files`;
+
+/** The extension of a private space that an entry locks. */
+export function entrySpace(entry: LockEntry): DepRef | undefined {
+  if (entry.source !== 'registry') return undefined;
+  const [, server, space, extension] = SPACE_FILES_RE.exec(String(entry.resolved_url ?? '')) ?? [];
+  return server ? spaceRef(server, space!, extension!) : undefined;
+}
+
+/** Identity key of an entry: repository + subpath, local path, or extension of a private space. */
 export function entryIdentity(entry: LockEntry): string {
   if (entry.source === 'local') return `local:${entry.local_path}`;
+  const inSpace = entrySpace(entry);
+  if (inSpace) return depIdentity(inSpace);
   const repo = canonicalRepoUrl(entry);
   return entry.virtual_path ? `${repo}/${entry.virtual_path}` : repo;
 }

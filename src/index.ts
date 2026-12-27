@@ -11,6 +11,7 @@ export * from './merge.js';
 export * from './deploy.js';
 export type { GivenNames, NameGroup } from './names.js';
 export * from './scan.js';
+export * from './spaces.js';
 export * from './resolver.js';
 export * from './project.js';
 export * from './changes.js';

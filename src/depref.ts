@@ -7,7 +7,8 @@ export type UrlForm = 'shorthand' | 'https' | 'http' | 'ssh' | 'scp';
 
 /** Parsed OpenAPM dependency reference (spec §4.3). */
 export interface DepRef {
-  kind: 'git' | 'local' | 'registry';
+  /** `space`: an extension of a private space, which its Agenteca server gives to those who see it. */
+  kind: 'git' | 'local' | 'registry' | 'space';
   /** Original URL form, kept to build the clone URL. */
   form?: UrlForm;
   host?: string;
@@ -36,6 +37,14 @@ export interface DepRef {
   connections?: false;
   /** `id:` entry (REST registry): kept, not resolved in v0.1. */
   registryId?: string;
+  /** Private space: address of its server, without a final slash. */
+  server?: string;
+  /** Private space: its short name, as in the address of its pages. */
+  space?: string;
+  /** Private space: number of the extension in it. */
+  extension?: number;
+  /** Private space: name of the extension, to write next to its number for those who read the manifest. */
+  label?: string;
 }
 
 const HOST_RE = /^[A-Za-z0-9.-]+$/;
@@ -57,6 +66,50 @@ const ALIAS_RE = /^[A-Za-z0-9._-]+$/;
 export function isLocalPathString(s: string): boolean {
   return LOCAL_PREFIXES.some((p) => s.startsWith(p));
 }
+
+const SPACE_PREFIX = 'space:';
+/** Short name of a private space, as in the address of its pages. */
+export const SPACE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const NUMBER_RE = /^[1-9]\d{0,14}$/;
+
+/** Address of an Agenteca server in its only written form; `undefined` when it is not one. */
+export function serverAddress(url: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.search || u.hash)
+    return undefined;
+  // `https://ftp://host` is an address for the URL parser, whose host would be `ftp`.
+  if (u.pathname.includes('//')) return undefined;
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+}
+
+/** An extension of a private space, by its number; `undefined` when one of the three is not right. */
+export function spaceRef(server: string, space: string, extension: string | number): DepRef | undefined {
+  const at = serverAddress(server);
+  if (!at || !SPACE_RE.test(space) || !NUMBER_RE.test(String(extension))) return undefined;
+  return { kind: 'space', server: at, space, extension: Number(extension) };
+}
+
+/** `space:<server>/<space>/<number>`: the server is left out when the person does not write it. */
+function splitSpace(entry: string): { server?: string; space: string; extension: string } | undefined {
+  if (!entry.startsWith(SPACE_PREFIX)) return undefined;
+  const parts = entry.slice(SPACE_PREFIX.length).split('/');
+  const extension = parts.pop() ?? '';
+  const space = parts.pop() ?? '';
+  const place = parts.join('/');
+  return {
+    ...(place ? { server: /^https?:\/\//.test(place) ? place : `https://${place}` } : {}),
+    space,
+    extension,
+  };
+}
+
+const spaceString = (ref: DepRef): string =>
+  `${SPACE_PREFIX}${ref.server!.replace(/^https:\/\//, '')}/${ref.space}/${ref.extension}`;
 
 function bad(entry: string, why: string): never {
   // A password pasted with the address must not end up in a log.
@@ -202,6 +255,14 @@ function parseAddress(input: string, defaultHost: string, whole: boolean): DepRe
     return { kind: 'local', localPath: entry.replace(/\\/g, '/') };
   }
 
+  const inSpace = splitSpace(entry);
+  if (inSpace) {
+    const found = inSpace.server && spaceRef(inSpace.server, inSpace.space, inSpace.extension);
+    return (
+      found || bad(entry, t('an extension of a private space has the form space:<server>/<space>/<number>'))
+    );
+  }
+
   const hashAt = entry.indexOf('#');
   const main = hashAt === -1 ? entry : entry.slice(0, hashAt);
   const ref = hashAt === -1 ? undefined : entry.slice(hashAt + 1);
@@ -259,7 +320,11 @@ export function parseDepEntry(entry: unknown, defaultHost = IMPLEMENTATION_DEFAU
 
   let ref: DepRef;
   if (typeof o.id === 'string') {
-    ref = { kind: 'registry', registryId: o.id };
+    // OpenAPM names a registry by a short name: an address says that it is a server with private spaces.
+    const [space = '', extension = '', ...more] = o.id.split('/');
+    const inSpace =
+      typeof o.registry === 'string' && more.length === 0 && spaceRef(o.registry, space, extension);
+    ref = inSpace || { kind: 'registry', registryId: o.id };
   } else if (typeof o.git === 'string') {
     if (o.git === 'parent')
       bad(label, t('"git: parent" is only valid in a transitive package (not supported in v0.1)'));
@@ -306,6 +371,7 @@ export function parseDepEntry(entry: unknown, defaultHost = IMPLEMENTATION_DEFAU
 export function depIdentity(ref: DepRef): string {
   if (ref.kind === 'local') return `local:${ref.localPath}`;
   if (ref.kind === 'registry') return `registry:${ref.registryId}`;
+  if (ref.kind === 'space') return spaceString(ref);
   return ref.virtualPath ? `${ref.repoUrl}/${ref.virtualPath}` : ref.repoUrl!;
 }
 
@@ -316,6 +382,7 @@ export function depIdentity(ref: DepRef): string {
 export function canonicalDepString(ref: DepRef, defaultHost = IMPLEMENTATION_DEFAULT_HOST): string {
   if (ref.kind === 'local') return ref.localPath!;
   if (ref.kind === 'registry') return ref.registryId!;
+  if (ref.kind === 'space') return spaceString(ref);
   let base = repositoryString(ref, defaultHost, ref.virtualPath !== undefined);
   if (ref.virtualPath) base += `/${ref.virtualPath}`;
   if (ref.ref) base += `#${ref.ref}`;
@@ -377,17 +444,27 @@ export function isVirtualFile(virtualPath: string): boolean {
 }
 
 export type CliPackageArg =
-  { type: 'dep'; dep: string } | { type: 'catalog'; name: string; registry?: string };
+  | { type: 'dep'; dep: string }
+  | { type: 'catalog'; name: string; registry?: string }
+  | { type: 'space'; space: string; extension: number };
 
 /**
  * Interprets the argument of `ahub add`.
  * Documented convenience deviation: `owner/repo@tag` is accepted and rewritten as
  * `owner/repo#tag`; `name` or `name@registry` (without `/`) designates a catalog package.
+ * `space:<space>/<number>` is an extension of a private space, on a server still to find.
  */
 export function parseCliPackageArg(arg: string): CliPackageArg {
   const a = arg.trim();
   if (!a) throw new AhubError('USAGE', t('empty package name'));
   if (isLocalPathString(a)) return { type: 'dep', dep: a };
+  const inSpace = splitSpace(a);
+  if (inSpace?.server) return { type: 'dep', dep: a };
+  if (inSpace) {
+    if (!SPACE_RE.test(inSpace.space) || !NUMBER_RE.test(inSpace.extension))
+      throw new AhubError('USAGE', t('invalid catalog reference "{0}"', [a]));
+    return { type: 'space', space: inSpace.space, extension: Number(inSpace.extension) };
+  }
   if (!a.includes('/')) {
     const at = a.indexOf('@');
     if (at === -1) return { type: 'catalog', name: a };

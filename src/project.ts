@@ -21,12 +21,14 @@ import { defaultCacheDir, type GitOptions } from './git.js';
 import {
   emptyLockfile,
   entryIdentity,
+  entrySpace,
   LEGACY_LOCK_FILE,
   LOCK_FILE,
   type LockEntry,
   type Lockfile,
   parseLockfile,
   serializeLockfile,
+  spaceFilesUrl,
 } from './lockfile.js';
 import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
 import { compareUrl, describeChanges, type PackageChanges } from './changes.js';
@@ -43,8 +45,10 @@ import {
   readEarlierVersion,
   resolveAll,
   type ResolvedPackage,
+  safeRelativePath,
   settleRepository,
 } from './resolver.js';
+import { refusedBy, type SpaceClient, type SpaceLimit } from './spaces.js';
 import { type Finding, hasBlocking, scanFilesInTurns } from './scan.js';
 import { fileHash, stableStringify } from './hash.js';
 import { t } from './i18n.js';
@@ -72,6 +76,10 @@ export interface ProjectContext {
   lockPath: string;
   git: GitOptions;
   now?: () => Date;
+  /** Private spaces of the servers where the person is signed in. */
+  spaces?: SpaceClient;
+  /** What these spaces let the person install from elsewhere. */
+  limits?: SpaceLimit[];
 }
 
 /**
@@ -150,7 +158,7 @@ export interface PackageReport {
   identity: string;
   name: string;
   version?: string;
-  source: 'git' | 'local';
+  source: 'git' | 'local' | 'space';
   ref?: string;
   commit?: string;
   resolvedTag?: string;
@@ -356,6 +364,12 @@ function priorStates(lock: Lockfile | undefined): PriorPackageState[] {
   });
 }
 
+/** Whether everything that an entry of the lockfile put in the project is still there. */
+const isInPlace = (root: string, entry: LockEntry): boolean =>
+  [...(entry.deployed_files ?? []), ...(entry['x-ahub']?.merged ?? []).map((m) => m.path)].every((file) =>
+    existsSync(path.join(root, file)),
+  );
+
 /** Whether the hooks, or the MCP servers, that a package gives a tool are all in its files already. */
 async function holds(
   root: string,
@@ -509,8 +523,17 @@ export async function prepareInstall(
           : new Set([...locked.keys(), ...manifest.apm.map(depIdentity)].filter((id) => !ofApm.has(id))),
       ...(ctx.now ? { now: ctx.now } : {}),
       ...(req.frozen ? { frozen: true } : {}),
+      ...(ctx.spaces ? { spaces: ctx.spaces } : {}),
+      ...(ctx.limits ? { limits: ctx.limits } : {}),
+      named: new Set([...refresh, ...gifts.keys()]),
+      inPlace: async (entry) => isInPlace(ctx.root, entry),
     });
     diagnostics.push(...rd);
+    // Added by its number alone: its name is written next to it, for those who read the manifest.
+    for (const ref of req.add ?? []) {
+      const found = resolved.find((x) => x.source === 'space' && x.identity === depIdentity(ref));
+      if (found && !ref.label) manifestFile.setApmDependency(found.ref);
+    }
 
     const works: Array<NamedPackage & { built: AdapterResult; before: GivenNames; report: PackageReport }> =
       [];
@@ -553,16 +576,28 @@ export async function prepareInstall(
         }
       }
       const prev = locked.get(pkg.identity);
-      const change: PackageReport['change'] = !prev
-        ? 'added'
-        : prev.resolved_commit !== pkg.commit ||
-            (pkg.source === 'local' && prev.content_hash !== pkg.contentHash)
-          ? 'updated'
-          : 'unchanged';
+      const other = {
+        git: prev?.resolved_commit !== pkg.commit,
+        local: prev?.content_hash !== pkg.contentHash,
+        space: prev?.resolved_hash !== pkg.contentHash,
+      }[pkg.source];
+      const change: PackageReport['change'] = !prev ? 'added' : other ? 'updated' : 'unchanged';
+      const had = prev?.['x-ahub']?.targets;
+      if (pkg.held && had && pkgTargets.some((x) => !had.includes(x))) {
+        pkgTargets = pkgTargets.filter((x) => had.includes(x));
+        targetsById.set(pkg.identity, pkgTargets);
+        diagnostics.push({
+          code: 'TARGET_NOT_ACCEPTED',
+          message: t('{0}: not installed for other tools, your private space "{1}" does not accept it', [
+            pkg.identity,
+            refusedBy(pkg.ref, ctx.limits)?.name,
+          ]),
+        });
+      }
       if (change !== 'unchanged') leaveToApm(pkg.identity);
       if (prev?.native_plugin) pkgTargets = pkgTargets.filter((x) => !prev.native_declared?.includes(x));
       const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
-      const owner = pkg.ref.repoUrl?.split('/').at(-2);
+      const owner = pkg.ref.repoUrl?.split('/').at(-2) ?? pkg.ref.space;
       const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
       /** What the package gives its tools, with the names of what it brings. */
       const build = async (names: GivenNames): Promise<AdapterResult> => {
@@ -616,7 +651,9 @@ export async function prepareInstall(
           }
         return built;
       };
-      const before = keptNames(prev?.['x-ahub']?.renamed, content, owner);
+      // A private space is told apart by its name, without the characters drawn at random.
+      const publisher = pkg.ref.space?.replace(/-[0-9a-f]{8}$/, '') ?? owner;
+      const before = keptNames(prev?.['x-ahub']?.renamed, content, publisher);
       const built = await build(before);
       if (change !== 'unchanged' && pkgTargets.length > 0 && built.files.length + built.merges.length === 0) {
         diagnostics.push({
@@ -648,18 +685,23 @@ export async function prepareInstall(
       if (pkg.resolvedTag) report.resolvedTag = pkg.resolvedTag;
       if (prev?.resolved_commit && prev.resolved_commit !== pkg.commit)
         report.previousCommit = prev.resolved_commit;
-      if (change === 'updated' && report.previousCommit && pkg.commit) {
-        const before = await readEarlierVersion(pkg.ref, report.previousCommit, { git: ctx.git, workDir });
+      if (change === 'updated' && prev) {
+        const before = await readEarlierVersion(pkg.ref, prev, {
+          git: ctx.git,
+          workDir,
+          ...(ctx.spaces ? { spaces: ctx.spaces } : {}),
+        });
         if (before) {
           report.changes = describeChanges(before, pkg.content);
-          const url = compareUrl(pkg.ref.repoUrl!, report.previousCommit, pkg.commit);
+          const url =
+            pkg.source === 'git' && compareUrl(pkg.ref.repoUrl!, report.previousCommit!, pkg.commit!);
           if (url) report.changes.compareUrl = url;
         }
       }
       reports.push(report);
       const work: (typeof works)[number] = {
         content,
-        ...(owner ? { owner } : {}),
+        ...(publisher ? { owner: publisher } : {}),
         given: before,
         before,
         built,
@@ -833,6 +875,8 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
         'source',
         'local_path',
         'content_hash',
+        'resolved_url',
+        'resolved_hash',
         'resolved_by',
         'is_dev',
         'skill_subset',
@@ -861,6 +905,12 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
           entry.virtual_path = pkg.ref.virtualPath;
           entry.is_virtual = true;
         }
+      } else if (pkg.source === 'space') {
+        entry.source = 'registry';
+        entry.repo_url = `${pkg.ref.space}/${pkg.ref.extension}`;
+        entry.resolved_url = spaceFilesUrl(pkg.ref);
+        entry.resolved_hash = pkg.contentHash!;
+        entry.resolved_commit = pkg.commit!;
       } else {
         entry.source = 'local';
         entry.local_path = pkg.localPath!;
@@ -942,7 +992,7 @@ export interface InstalledPackage {
   identity: string;
   name: string;
   version?: string;
-  source: 'git' | 'local';
+  source: 'git' | 'local' | 'space';
   ref?: string;
   commit?: string;
   resolvedTag?: string;
@@ -957,7 +1007,7 @@ export function listInstalled(lock: Lockfile | undefined): InstalledPackage[] {
     const p: InstalledPackage = {
       identity: entryIdentity(e),
       name: e.name ?? entryIdentity(e),
-      source: e.source === 'local' ? 'local' : 'git',
+      source: e.source === 'local' ? 'local' : entrySpace(e) ? 'space' : 'git',
       direct: (e.depth ?? 1) === 1,
       targets: [
         ...new Set([...(e.native_plugin ? (e.native_declared ?? []) : []), ...(e['x-ahub']?.targets ?? [])]),
@@ -973,17 +1023,34 @@ export function listInstalled(lock: Lockfile | undefined): InstalledPackage[] {
   });
 }
 
-export async function listOutdated(ctx: ProjectContext): Promise<OutdatedInfo[]> {
+/** `diagnostics` receives what could not be compared with a private space, without failing the others. */
+export async function listOutdated(
+  ctx: ProjectContext,
+  diagnostics: Diagnostic[] = [],
+): Promise<OutdatedInfo[]> {
   const manifestFile = await loadManifest(ctx);
   if (!manifestFile)
-    throw new AhubError('NOT_FOUND', `aucun ${MANIFEST_FILE} dans ${path.dirname(ctx.manifestPath)}`);
+    throw new AhubError(
+      'NOT_FOUND',
+      t('no {0} in {1}. Run "ahub init" or "ahub add <package>".', [
+        MANIFEST_FILE,
+        path.dirname(ctx.manifestPath),
+      ]),
+    );
   const lock = await loadLock(ctx);
   const byId = new Map<string, LockEntry>();
   for (const e of lock?.dependencies ?? []) byId.set(entryIdentity(e), e);
   const out: OutdatedInfo[] = [];
   for (const ref of manifestFile.manifest.apm) {
-    const info = await checkOutdated(ref, byId.get(depIdentity(ref)), ctx.git);
-    if (info) out.push(info);
+    const lock = byId.get(depIdentity(ref));
+    try {
+      const info = await checkOutdated(ref, lock, ctx.git, ctx.spaces);
+      const refused = refusedBy(ref, ctx.limits);
+      if (info) out.push(refused ? { ...info, wanted: info.current, outdated: false, refused } : info);
+    } catch (e) {
+      if (ref.kind !== 'space' || !(e instanceof AhubError)) throw e;
+      diagnostics.push({ code: 'SPACE_EXTENSION_NOT_READ', message: e.message });
+    }
   }
   return out;
 }
@@ -1027,6 +1094,8 @@ export async function inspectPackage(
       home: ctx.home,
       workDir,
       transitive: false,
+      lookOnly: true,
+      ...(ctx.spaces ? { spaces: ctx.spaces } : {}),
     });
     const pkg = packages.find((p) => p.identity === depIdentity(ref)) ?? packages[0]!;
     const inputs = pkg.content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes }));
@@ -1060,14 +1129,6 @@ export interface ServedFile {
   path: string;
   size: number;
   content: string | null;
-}
-
-/** A relative path inside the package, with no way out of its folder. */
-function safeRelativePath(p: string): string | undefined {
-  if (!p || p.length > 1024 || p.includes('\\') || p.includes('\0') || p.startsWith('/')) return undefined;
-  const parts = p.split('/');
-  if (parts.some((x) => x === '' || x === '.' || x === '..' || /^[A-Za-z]:$/.test(x))) return undefined;
-  return parts.join('/');
 }
 
 /**

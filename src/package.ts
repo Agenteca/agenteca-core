@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -597,6 +598,17 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     for (const f of shared.files.values()) add(f.relPath, f.bytes, f.executable);
   }
   return content;
+}
+
+/**
+ * A hash of the files that a package gives to read: it changes when the path or the text of one does.
+ * The server of a private space and `ahub` both compute it, to be sure that they speak of the same content.
+ */
+export function contentFingerprint(files: ReadonlyArray<Pick<PkgFile, 'relPath' | 'bytes'>>): string {
+  const hash = createHash('sha256');
+  for (const f of [...files].sort((a, b) => (a.relPath < b.relPath ? -1 : 1)))
+    hash.update(`${f.relPath}\0${f.bytes.length}\0`).update(f.bytes);
+  return hash.digest('hex');
 }
 
 const AGENT_PLUGIN_SCHEMAS = 'https://agent-plugins.org/schemas/';

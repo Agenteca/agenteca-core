@@ -246,10 +246,14 @@ export function exportMarketplace(
     }
     // A native plugin is only worth something for its own tool: it does not appear in the marketplace of the others.
     if (e.nativePlugin === true && e.tools && e.tools.length > 0 && !e.tools.includes(format)) continue;
-    let ref: DepRef;
+    let ref: DepRef | undefined;
     try {
       ref = parseDepString(e.source);
     } catch {
+      // Reported below.
+    }
+    // The tools read a repository or a folder, not a private space.
+    if (!ref || (ref.kind !== 'git' && ref.kind !== 'local')) {
       diagnostics.push({
         code: 'EXPORT_SOURCE_INVALID',
         message: t('"{0}": source "{1}" cannot be exported', [e.name, e.source]),

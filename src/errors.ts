@@ -16,6 +16,8 @@ export type ErrorCode =
   | 'NO_TARGET'
   | 'UNSUPPORTED'
   | 'REGISTRY_FAILED'
+  | 'AUTH_REQUIRED'
+  | 'NOT_ACCEPTED'
   | 'INTERNAL';
 
 export class AhubError extends Error {

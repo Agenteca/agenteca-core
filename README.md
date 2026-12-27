@@ -20,6 +20,7 @@ It implements the **OpenAPM** format (`apm.yml`, `apm.lock.yaml`; v0.1, and the 
 | Skills of each tool, and copies between tools | `skills.ts`                     | Documentation of each tool                                |
 | Security scan                                 | `scan.ts`                       | SARIF 2.1.0                                               |
 | Marketplaces and registries                   | `marketplace.ts`, `registry.ts` | Native formats of Claude Code, Codex, Copilot CLI, Cursor |
+| Private spaces of companies                   | `spaces.ts`                     | API of agenteca-server                                    |
 | Messages in five languages                    | `i18n.ts`, `locales/`           | —                                                         |
 
 Conformance, requirement by requirement, is detailed in [CONFORMANCE.md](CONFORMANCE.md).
@@ -115,7 +116,7 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 - **Junie (JetBrains).** Rules apply to every prompt: an instruction with `applyTo` is reported, not deployed, and unscoped ones go to `.junie/rules/`, which Junie reads with the root `AGENTS.md` (not when the project has `.junie/AGENTS.md`). In a command, `$ARGUMENTS` becomes `$prompt` with `allowPromptArgument`. Hooks are read only from the user configuration (deployed with `-g`). SSE MCP servers are skipped, and `${…}` references in `mcp.json` are written as is, with a warning. JetBrains AI Assistant itself keeps its MCP servers in the IDE settings: it is not a target.
 - **DeepSeek Harness.** A developer preview that only documents its skill folders: agents, commands, instructions, hooks and MCP servers are reported, not deployed. DeepSeek models also run in Claude Code, OpenCode, Qoder and CodeBuddy.
 - **Model aliases.** A model alias such as `sonnet` means nothing outside Claude Code: it is dropped for every other tool, with a warning.
-- **Registry dependencies** (`id:`), `git: parent`, project-specific primitives (`local_deployed_files`): not supported.
+- **Registry dependencies** (`id:` with the name of a registry; an address is a private space), `git: parent`, project-specific primitives (`local_deployed_files`): not supported.
 - **Full git mirrors.** Each repository is cloned entirely into the cache (`~/.cache/ahub`).
 
 ## Points not confirmed by the official documentation

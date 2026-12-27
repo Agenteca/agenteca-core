@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import semver from 'semver';
 import {
@@ -24,7 +24,15 @@ import {
 import { envelope, sha256Hex } from './hash.js';
 import { entryIdentity, type LockEntry } from './lockfile.js';
 import type { Manifest } from './manifest.js';
-import { type PackageContent, readPackage } from './package.js';
+import { contentFingerprint, type PackageContent, readPackage } from './package.js';
+import {
+  notAccepted,
+  refusedBy,
+  type RefusedPackage,
+  type SpaceClient,
+  type SpaceDelivery,
+  type SpaceLimit,
+} from './spaces.js';
 import { t } from './i18n.js';
 import { splitFrontmatter } from './yaml.js';
 
@@ -46,6 +54,16 @@ export interface ResolveOptions {
   includeDev?: boolean;
   /** `false`: does not follow the dependencies of packages (inspection of a single package). */
   transitive?: boolean;
+  /** Private spaces of the servers where the person is signed in. */
+  spaces?: SpaceClient;
+  /** The files of an extension of a private space are only looked at. */
+  lookOnly?: boolean;
+  /** What the private spaces of the person let them install from elsewhere. */
+  limits?: SpaceLimit[];
+  /** Identities that the command names: refused rather than left as they are. */
+  named?: Set<string>;
+  /** Whether everything that an entry of the lockfile installed is still in place. */
+  inPlace?: (entry: LockEntry) => Promise<boolean>;
 }
 
 export interface ResolvedPackage {
@@ -54,7 +72,9 @@ export interface ResolvedPackage {
   depth: number;
   resolvedBy?: string;
   isDev: boolean;
-  source: 'git' | 'local';
+  source: 'git' | 'local' | 'space';
+  /** Installed before a private space refused it: it stays as it is, and gets nothing new. */
+  held?: true;
   commit?: string;
   resolvedRef?: string;
   constraint?: string;
@@ -65,7 +85,7 @@ export interface ResolvedPackage {
   /** Canonical hash of the whole repository, when it is there. */
   treeSha256?: string;
   localPath?: string;
-  /** Hash of the files of a local package. */
+  /** Hash of the files of a local package, or of an extension of a private space. */
   contentHash?: string;
   dir: string;
   content: PackageContent;
@@ -166,6 +186,10 @@ interface Request {
   /** Folder of the declaring package (for local paths) and its allowed root. */
   baseDir: string;
   boundary?: string;
+  /** Asked by the person, or by a folder of theirs: the rules of their private spaces apply. */
+  asked: boolean;
+  /** Brought by a package that stays as it is. */
+  held?: true;
 }
 
 class Restart extends Error {}
@@ -206,10 +230,20 @@ async function resolveOnce(
     depth: 1,
     isDev: false,
     baseDir: opts.projectRoot,
+    asked: true,
   }));
   if (opts.includeDev !== false) {
-    queue.push(...manifest.devApm.map((ref) => ({ ref, depth: 1, isDev: true, baseDir: opts.projectRoot })));
+    queue.push(
+      ...manifest.devApm.map((ref) => ({
+        ref,
+        depth: 1,
+        isDev: true,
+        baseDir: opts.projectRoot,
+        asked: true,
+      })),
+    );
   }
+  const refused = new Map<string, RefusedPackage>();
 
   const remoteRefs = async (url: string): Promise<RemoteRefs> => {
     let r = remoteCache.get(url);
@@ -268,10 +302,41 @@ async function resolveOnce(
         content,
       };
       if (req.by) pkg.resolvedBy = req.by;
+    } else if (ref.kind === 'space') {
+      const identity = depIdentity(ref);
+      if (resolved.has(identity)) continue;
+      pkg = await resolveSpace(req, identity, opts, diagnostics);
     } else {
       const identity = depIdentity(ref);
       const kind = classifyRef(ref.ref);
       const existing = resolved.get(identity);
+      const limit = req.asked ? refusedBy(ref, opts.limits) : undefined;
+      if (limit) {
+        const lock = opts.locked?.get(identity);
+        const stays =
+          !opts.named?.has(identity) &&
+          lock !== undefined &&
+          lockMatches(lock, ref, kind, constraints.get(identity)) &&
+          (await opts.inPlace?.(lock));
+        if (!stays) {
+          refused.set(identity, {
+            package: identity,
+            space: limit.space,
+            name: limit.name,
+            rule: limit.rule,
+          });
+          continue;
+        }
+        if (isRefreshed(identity, req, opts))
+          diagnostics.push({
+            code: 'UPDATE_NOT_ACCEPTED',
+            message: t('{0}: not updated, your private space "{1}" does not accept it', [
+              identity,
+              limit.name,
+            ]),
+          });
+        req.held = true;
+      }
 
       if (kind === 'semver') {
         const set = constraints.get(identity) ?? new Set<string>();
@@ -326,17 +391,30 @@ async function resolveOnce(
         })),
     );
     for (const child of opts.transitive === false ? [] : (pkg.content.manifest?.apm ?? [])) {
+      if (pkg.source === 'space' && child.kind === 'local')
+        throw new AhubError(
+          'RESOLUTION_FAILED',
+          t(
+            '"{0}" needs the folder {1} of its repository, but a private space gives each extension alone: its apm.yml must name the other one by its full address',
+            [pkg.content.name, child.localPath],
+          ),
+          { identity: pkg.identity },
+        );
       const childReq: Request = {
         ref: child,
         depth: req.depth + 1,
         by: pkg.identity,
         isDev: req.isDev,
         baseDir: pkg.dir,
+        // What an accepted package brings by itself comes with it.
+        asked: req.asked && pkg.source === 'local',
       };
-      if (pkg.source === 'git') childReq.boundary = repoRootOf(pkg);
+      if (pkg.source !== 'local') childReq.boundary = repoRootOf(pkg);
+      if (pkg.held) childReq.held = true;
       queue.push(childReq);
     }
   }
+  if (refused.size > 0) throw notAccepted([...refused.values()]);
   return { packages: [...resolved.values()], diagnostics };
 }
 
@@ -368,26 +446,16 @@ async function resolveGit(
   const { ref } = req;
   const pkg: Partial<ResolvedPackage> = { identity, ref, depth: req.depth, isDev: req.isDev, source: 'git' };
   if (req.by) pkg.resolvedBy = req.by;
+  if (req.held) pkg.held = true;
 
   const lock = opts.locked?.get(identity);
-  const refreshed = opts.refresh === 'all' || (opts.refresh instanceof Set && opts.refresh.has(identity));
-  const lockMatches =
-    lock?.resolved_commit !== undefined &&
-    (lock.constraint ?? lock.resolved_ref ?? '') === (ref.ref ?? lock.resolved_ref ?? '') &&
-    // An extra range coming from another chain must still be satisfied by the locked version.
-    (kind !== 'semver' || lockSatisfies(lock, ranges));
-
-  if (opts.frozen && !lockMatches) {
-    throw new AhubError(
-      'LOCK_MISMATCH',
-      t('frozen install: {0} is missing from the lockfile or no longer matches the manifest', [identity]),
-      { identity },
-    );
-  }
+  const refreshed = isRefreshed(identity, req, opts);
+  const matches = lockMatches(lock, ref, kind, ranges);
+  if (opts.frozen && !matches) throw notFrozen(identity);
 
   await settleRepository(ref, opts.git, { ...(lock ? { lock } : {}), read: remoteRefs });
   const url = repoLocation(ref, opts.git);
-  if (lockMatches && !refreshed) {
+  if (matches && !refreshed) {
     pkg.commit = lock!.resolved_commit!;
     // Only what the manifest asks for: up to 0.8.2 the lockfile had the default branch when it asks nothing.
     if (ref.ref) pkg.resolvedRef = lock!.resolved_ref ?? ref.ref;
@@ -441,7 +509,7 @@ async function resolveGit(
 
   // Hashes recorded at installation. Up to 0.8.1 the lockfile only had that of the whole repository,
   // for a package that is a folder of it too: checked once more, then replaced.
-  const recorded = lockMatches && !refreshed ? lock : undefined;
+  const recorded = matches && !refreshed ? lock : undefined;
   const recordedPackage = ref.virtualPath ? recorded?.['x-ahub']?.tree_sha256 : recorded?.tree_sha256;
   const recordedTree = recordedPackage ? undefined : recorded?.tree_sha256;
 
@@ -482,6 +550,133 @@ async function resolveGit(
   pkg.dir = read.dir;
   pkg.content = read.content;
   return pkg as ResolvedPackage;
+}
+
+const notFrozen = (identity: string): AhubError =>
+  new AhubError(
+    'LOCK_MISMATCH',
+    t('frozen install: {0} is missing from the lockfile or no longer matches the manifest', [identity]),
+    { identity },
+  );
+
+/** Whether a package is resolved again, whatever the lockfile says. */
+const isRefreshed = (identity: string, req: Request, opts: ResolveOptions): boolean =>
+  !req.held && (opts.refresh === 'all' || (opts.refresh instanceof Set && opts.refresh.has(identity)));
+
+/** Whether the lockfile still answers what the manifest asks for. */
+function lockMatches(
+  lock: LockEntry | undefined,
+  ref: DepRef,
+  kind: RefKind,
+  ranges: Set<string> | undefined,
+): boolean {
+  return (
+    lock?.resolved_commit !== undefined &&
+    (lock.constraint ?? lock.resolved_ref ?? '') === (ref.ref ?? lock.resolved_ref ?? '') &&
+    // An extra range coming from another chain must still be satisfied by the locked version.
+    (kind !== 'semver' || lockSatisfies(lock, ranges))
+  );
+}
+
+/**
+ * An extension of a private space. Its server only gives the current version, and only to those who see
+ * it at that moment. What is installed and in place is read from the copy kept on this computer: the
+ * other changes of the project do not need the server for it.
+ */
+async function resolveSpace(
+  req: Request,
+  identity: string,
+  opts: ResolveOptions,
+  diagnostics: Diagnostic[],
+): Promise<ResolvedPackage> {
+  const { ref } = req;
+  const lock = opts.locked?.get(identity);
+  const expected = lock?.resolved_hash?.replace(/^sha256:/, '');
+  if (opts.frozen && !expected) throw notFrozen(identity);
+  if (!opts.spaces)
+    throw new AhubError('AUTH_REQUIRED', t('"{0}" comes from a private space: sign in first', [identity]));
+  const refreshed = isRefreshed(identity, req, opts);
+  let given: SpaceDelivery | undefined;
+  if (expected && !refreshed && (await opts.inPlace?.(lock!))) given = await opts.spaces.kept(ref, expected);
+  try {
+    given ??= await opts.spaces.files(
+      { ...ref, ...(lock?.name && !ref.label ? { label: lock.name } : {}) },
+      opts.lookOnly ? 'read' : 'install',
+    );
+  } catch (e) {
+    // It would stop every other change of the project: say how to go on without it.
+    if (lock && e instanceof AhubError && e.code === 'NOT_FOUND')
+      throw new AhubError(
+        e.code,
+        `${e.message}. ${t('To go on without it: ahub remove {0}', [lock.name ?? identity])}`,
+        e.details,
+      );
+    throw e;
+  }
+  const same = expected === given.fingerprint;
+  if (expected && !same && !refreshed) {
+    if (opts.frozen)
+      throw new AhubError(
+        'LOCK_MISMATCH',
+        t('"{0}": its private space no longer gives the version of the lockfile. Run "ahub update {0}".', [
+          given.name,
+        ]),
+        { identity, expected, actual: given.fingerprint },
+      );
+    diagnostics.push({
+      code: 'SPACE_VERSION_REPLACED',
+      message: t(
+        '"{0}": its private space no longer gives the version of the lockfile, the current one replaces it',
+        [given.name],
+      ),
+    });
+  }
+  const { dir, content } = await readDelivery(given, opts.workDir, identity);
+  return {
+    identity,
+    ref: { ...ref, label: content.name },
+    depth: req.depth,
+    ...(req.by ? { resolvedBy: req.by } : {}),
+    isDev: req.isDev,
+    source: 'space',
+    // Its repository may have changed elsewhere: the same extension keeps the commit it was read at.
+    commit: (same && lock?.resolved_commit) || given.commit,
+    contentHash: envelope(given.fingerprint),
+    dir,
+    content,
+  };
+}
+
+/** Writes the files that a space gave, and reads the package they make: exactly what was announced. */
+async function readDelivery(
+  given: SpaceDelivery,
+  workDir: string,
+  identity: string,
+): Promise<{ dir: string; content: PackageContent }> {
+  const dir = path.join(workDir, `space-${sha256Hex(`${identity}@${given.fingerprint}`).slice(0, 24)}`);
+  for (const f of given.files) {
+    const rel = safeRelativePath(f.path);
+    if (!rel) throw new AhubError('PACKAGE_INVALID', t('invalid file path from the catalog: {0}', [f.path]));
+    const target = path.join(dir, ...rel.split('/'));
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, f.bytes, { mode: f.executable ? 0o700 : 0o600 });
+  }
+  const content = await readPackage(dir, given.folderName);
+  if (contentFingerprint(content.sourceFiles) !== given.fingerprint)
+    throw new AhubError(
+      'PACKAGE_INVALID',
+      t('"{0}": what the private space gave is not what it announced: nothing was installed', [given.name]),
+      { identity },
+    );
+  return { dir, content };
+}
+
+/** A relative path inside the package, with no way out of its folder. */
+export function safeRelativePath(p: string): string | undefined {
+  if (!p || p.length > 1024 || p.includes('\\') || p.includes('\0') || p.startsWith('/')) return undefined;
+  const parts = p.split('/');
+  if (parts.some((x) => x === '' || x === '.' || x === '..' || /^[A-Za-z]:$/.test(x))) return undefined;
+  return parts.join('/');
 }
 
 /** Where the files of a commit are extracted, at their place in the repository. */
@@ -561,11 +756,16 @@ async function carryLicenses(
  */
 export async function readEarlierVersion(
   ref: DepRef,
-  commit: string,
-  opts: { git: GitOptions; workDir: string },
+  lock: LockEntry,
+  opts: { git: GitOptions; workDir: string; spaces?: SpaceClient },
 ): Promise<PackageContent | undefined> {
-  if (ref.kind !== 'git') return undefined;
+  const commit = lock.resolved_commit;
   try {
+    if (ref.kind === 'space') {
+      const kept = await opts.spaces?.kept(ref, String(lock.resolved_hash).replace(/^sha256:/, ''));
+      return kept && (await readDelivery(kept, opts.workDir, depIdentity(ref))).content;
+    }
+    if (ref.kind !== 'git' || !commit) return undefined;
     const copy = await copyCommit(repoLocation(ref, opts.git), commit, opts.git, ref.virtualPath);
     return copy && (await readAtCommit(ref, commit, copy.gitDir, opts.workDir)).content;
   } catch {
@@ -588,6 +788,8 @@ export interface OutdatedInfo {
   latest: string;
   kind: RefKind;
   outdated: boolean;
+  /** The private space that no longer lets the person update it. */
+  refused?: SpaceLimit;
 }
 
 /** Compares a locked direct dependency with the remote state, without installing anything. */
@@ -595,9 +797,32 @@ export async function checkOutdated(
   ref: DepRef,
   lock: LockEntry | undefined,
   git: GitOptions,
+  spaces?: SpaceClient,
 ): Promise<OutdatedInfo | undefined> {
-  if (ref.kind !== 'git') return undefined;
   const identity = depIdentity(ref);
+  if (ref.kind === 'space') {
+    const before = lock?.version ?? (lock?.resolved_commit?.slice(0, 7) || '—');
+    if (!spaces)
+      throw new AhubError('AUTH_REQUIRED', t('"{0}" comes from a private space: sign in first', [identity]));
+    const now = await spaces.extension({ ...ref, ...(lock?.name ? { label: lock.name } : {}) });
+    const outdated = lock?.resolved_hash !== envelope(now.fingerprint);
+    // Most skills have no version number: the first characters of its hash tell two of them apart.
+    const next = !outdated
+      ? before
+      : now.version && now.version !== before
+        ? now.version
+        : now.fingerprint.slice(0, 7);
+    return {
+      identity,
+      name: lock?.name ?? now.name,
+      current: before,
+      wanted: next,
+      latest: next,
+      kind: 'none',
+      outdated,
+    };
+  }
+  if (ref.kind !== 'git') return undefined;
   const kind = classifyRef(ref.ref);
   await settleRepository(ref, git, lock ? { lock } : {});
   const refs = await lsRemote(repoLocation(ref, git));

@@ -1,4 +1,4 @@
-import { type Document, isMap, isScalar, isSeq, YAMLMap, YAMLSeq } from 'yaml';
+import { type Document, isMap, isScalar, isSeq, type Scalar, YAMLMap, YAMLSeq } from 'yaml';
 import {
   canonicalDepString,
   type DepRef,
@@ -198,6 +198,18 @@ function depList(doc: Document, block: string, key: string): unknown[] {
   return (deps as YAMLSeq).toJSON() as unknown[];
 }
 
+/** Writes the name of an extension next to its number, or keeps the one that is there. */
+function nameSpaceNode(node: unknown, label: string | undefined, before: unknown): void {
+  const id = (n: unknown): Scalar | undefined => {
+    const found = isMap(n) ? n.get('id', true) : undefined;
+    return isScalar(found) ? found : undefined;
+  };
+  const name = label?.replace(/[^\p{L}\p{N} ._@-]+/gu, ' ').trim();
+  const comment = name ? ` ${name}` : id(before)?.comment;
+  const target = id(node);
+  if (target && comment) target.comment = comment;
+}
+
 /**
  * Loaded `apm.yml` manifest. The original YAML document is kept so that
  * rewriting preserves comments and unknown keys (req-mf-006, req-ext-001).
@@ -312,18 +324,28 @@ export class ManifestFile {
     const identity = depIdentity(ref);
     const value = this.serializeDep(ref);
     const index = this.manifest.apm.findIndex((d) => depIdentity(d) === identity);
+    const node = this.doc.createNode(value);
+    if (ref.kind === 'space') nameSpaceNode(node, ref.label, index >= 0 ? seq.items[index] : undefined);
     if (index >= 0) {
-      seq.set(index, this.doc.createNode(value));
+      seq.set(index, node);
       this.manifest.apm[index] = ref;
       return true;
     }
-    seq.add(this.doc.createNode(value));
+    seq.add(node);
     this.manifest.apm.push(ref);
     return false;
   }
 
   /** String form when possible, object form when options (alias, skills, targets) are present. */
   private serializeDep(ref: DepRef): unknown {
+    // The form the spec gives to a package of a registry: a tool that has no access to it says so.
+    if (ref.kind === 'space')
+      return {
+        id: `${ref.space}/${ref.extension}`,
+        registry: ref.server,
+        version: '*',
+        ...this.depOptions(ref),
+      };
     const canonical = canonicalDepString(ref, this.manifest.defaultHost);
     // `host/group/repository.git/folder` in one string is ours alone: `git` and `path` apart are the spec's.
     const apart = ref.kind === 'git' && needsPathApart(ref);
@@ -336,6 +358,11 @@ export class ManifestFile {
           ? { git: repositoryString(ref, this.manifest.defaultHost), path: ref.virtualPath }
           : { git: canonicalDepString({ ...rest }, this.manifest.defaultHost) };
     if (gitRef) out.ref = gitRef;
+    return { ...out, ...this.depOptions(ref) };
+  }
+
+  private depOptions(ref: DepRef): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
     if (ref.alias) out.alias = ref.alias;
     if (ref.skills) out.skills = ref.skills;
     if (ref.targets) out.targets = ref.targets;
@@ -382,6 +409,7 @@ export class ManifestFile {
     if (exact) return exact;
     const candidates = this.manifest.apm.filter((d) => {
       if (d.kind === 'local') return d.localPath!.replace(/\/+$/, '').split('/').pop() === q;
+      if (d.kind === 'space') return d.alias === q || q === `space:${d.space}/${d.extension}`;
       if (d.kind !== 'git') return false;
       const short = `${d.owner}/${d.repo}${d.virtualPath ? `/${d.virtualPath}` : ''}`;
       return short === q || d.repo === q || d.alias === q || d.virtualPath?.split('/').pop() === q;

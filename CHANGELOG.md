@@ -5,6 +5,16 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- Private spaces of an Agenteca server (`spaces.ts`): `SpaceClient` asks the server for the files of an extension, for someone signed in to it, and `prepareInstall` installs them like a git package. The files are checked against the fingerprint that the server announced. In `apm.yml`: `id: <space>/<number>` with the address of the server in `registry`; in the lockfile: `source: registry`, `resolved_url` and `resolved_hash`.
+- `ProjectContext.limits`: what the private spaces of the person let them install from elsewhere. `prepareInstall` refuses the rest (`NOT_ACCEPTED`), and leaves as it is what was installed before.
+- `contentFingerprint`, `loadSpaces`, `limitsOf`, `refusedBy`, `forgetSpaces`, and the error codes `AUTH_REQUIRED` and `NOT_ACCEPTED`.
+
+### Fixed
+
+- `ahub outdated` without an `apm.yml` said it in French, whatever the language.
+
 ## [0.10.2] - 2026-12-27
 
 ### Security
