@@ -910,7 +910,8 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
         entry.repo_url = `${pkg.ref.space}/${pkg.ref.extension}`;
         entry.resolved_url = spaceFilesUrl(pkg.ref);
         entry.resolved_hash = pkg.contentHash!;
-        entry.resolved_commit = pkg.commit!;
+        // The lockfile has no room for the longer names of a SHA-256 repository.
+        if (pkg.commit?.length === 40) entry.resolved_commit = pkg.commit;
       } else {
         entry.source = 'local';
         entry.local_path = pkg.localPath!;

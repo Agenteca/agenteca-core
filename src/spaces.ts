@@ -265,7 +265,7 @@ function parseDelivery(value: unknown): SpaceDelivery | undefined {
   if (
     !name ||
     typeof d.commit !== 'string' ||
-    !/^[0-9a-f]{40}$/.test(d.commit) ||
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(d.commit) ||
     typeof d.fingerprint !== 'string' ||
     !/^[0-9a-f]{64}$/.test(d.fingerprint) ||
     files.length === 0 ||

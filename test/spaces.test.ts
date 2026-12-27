@@ -392,6 +392,17 @@ describe('installing from a private space', () => {
     expect(await outdated()).toMatchObject({ outdated: false });
   });
 
+  it('installs from a repository that names its commits with SHA-256', async () => {
+    const ctx = await project();
+    offered.get(12)!.commit = 'a'.repeat(64);
+    await install(ctx, add());
+    const lock = parseYamlSafe(await readFile(ctx.lockPath, 'utf8'), 'apm.lock.yaml');
+    expect(validateLock(lock)).toBe(true);
+    expect((lock as { dependencies: object[] }).dependencies[0]).not.toHaveProperty('resolved_commit');
+    expect((await listOutdated(ctx))[0]).toMatchObject({ name: 'quote', outdated: false });
+    expect((await prepareInstall(ctx)).packages[0]!.change).toBe('unchanged');
+  });
+
   it('is confirmed for the files that were shown, not for others', async () => {
     const ctx = await project();
     const plan = async () => {
