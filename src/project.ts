@@ -65,7 +65,7 @@ import {
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.10.2';
+export const AHUB_VERSION = '0.11.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -186,6 +186,8 @@ export interface PreparedInstall {
   appliesTo: Target[];
   packages: PackageReport[];
   removedPackages: string[];
+  /** Their names, in the same order: an identity can be a number, in a private space. */
+  removedNames: string[];
   plan: DeployPlan;
   findings: Finding[];
   /** True if a critical finding forbids deployment without an explicit override. */
@@ -761,6 +763,7 @@ export async function prepareInstall(
       appliesTo: concerned.size > 0 ? SUPPORTED_TARGETS.filter((x) => concerned.has(x)) : targets,
       packages: reports,
       removedPackages,
+      removedNames: removedPackages.map((id) => locked.get(id)?.name ?? id.split('/').at(-1) ?? id),
       plan: prepared.plan,
       findings,
       blocked: hasBlocking(findings),

@@ -212,6 +212,7 @@ describe('cycle de vie complet', () => {
     // --- remove: everything is removed, only the manifest and the lockfile remain ---
     const rm = await install(ctx, { remove: ['acme/demo-pack'] });
     expect(rm.prepared.removedPackages).toEqual([ID]);
+    expect(rm.prepared.removedNames).toEqual([ID.split('/').at(-1)]);
     expect(await listTree(ctx.root)).toEqual(['apm.lock.yaml', 'apm.yml']);
     expect((await loadLock(ctx))!.dependencies).toEqual([]);
   });
