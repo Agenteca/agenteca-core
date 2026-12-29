@@ -59,6 +59,8 @@ export interface InstallReport {
   tool: string;
 }
 
+/** From a private space or from this computer: no catalog lists it, and none is asked about it. */
+const isPrivate = (identity: string): boolean => /^(space|local):/i.test(identity);
 const sameIdentity = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /**
@@ -71,7 +73,7 @@ async function listed<P extends { identity: string }>(
   ctx: RegistryContext,
 ): Promise<Array<{ pkg: P; registry: string; name: string }>> {
   const out: Array<{ pkg: P; registry: string; name: string }> = [];
-  const pending = [...packages];
+  const pending = packages.filter((p) => !isPrivate(p.identity));
   for (const reg of registries.filter((r) => r.kind === 'server')) {
     if (pending.length === 0) break;
     let entries;

@@ -10,6 +10,7 @@ import {
   failedInstall,
   failureReason,
   loadConfig,
+  matchInstalls,
   matchOutcomes,
   type OutcomeReport,
   parseDepString,
@@ -196,6 +197,20 @@ describe('what a catalog is told', () => {
         },
       },
     ]);
+  });
+
+  it('asks no catalog about what comes from a private space or from this computer', async () => {
+    const never = (() => Promise.reject(new Error('asked'))) as unknown as typeof fetch;
+    let asked = 0;
+    const ctx = {
+      ...{ git: {}, home: os.tmpdir(), cwd: os.tmpdir() },
+      fetch: ((...args: Parameters<typeof fetch>) => (asked++, never(...args))) as typeof fetch,
+    } as RegistryContext;
+    const registries: RegistryConfig[] = [{ name: 'one', url: 'https://one.example/', kind: 'server' }];
+    const hidden = ['space:acme/12', 'local:./mine'].map((identity) => ({ identity, targets: ['claude'] }));
+    expect(await matchOutcomes(registries, hidden, ctx)).toEqual([]);
+    expect(await matchInstalls(registries, hidden, ctx)).toEqual([]);
+    expect(asked).toBe(0);
   });
 
   it('is explained by a notice of its own, that the configuration remembers', async () => {
