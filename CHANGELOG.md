@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
 ### Added
 
 - `matchOutcomes` and `sendOutcomes`: what a catalog is told of an installation that failed (`POST /api/v1/outcomes`: the package, its version, the tool, and a reason of a short list, `FAILURE_REASONS`) and of a package that was removed. Never the message of an error. `failureReason` gives the reason of an error code, and nothing when the package is not at fault.
