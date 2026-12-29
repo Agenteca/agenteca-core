@@ -26,6 +26,8 @@ export interface AhubConfig {
   installCount?: boolean;
   /** The notice about install counts was shown. */
   installCountNotice?: boolean;
+  /** The notice said that failures and removals are counted too: since ahub 0.14. */
+  installOutcomeNotice?: boolean;
 }
 
 /** Name of the official catalog, available with no configuration. */
@@ -80,6 +82,7 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env): Promise<
       config.disabledDefaults = data.disabledDefaults.map(String);
     if (data.installCount === false) config.installCount = false;
     if (data.installCountNotice === true) config.installCountNotice = true;
+    if (data.installOutcomeNotice === true) config.installOutcomeNotice = true;
     return config;
   } catch {
     throw new AhubError('USAGE', t('unreadable configuration: {0}', [file]));
@@ -93,6 +96,7 @@ export async function saveConfig(config: AhubConfig, env: NodeJS.ProcessEnv = pr
   if (config.disabledDefaults?.length) out.disabledDefaults = config.disabledDefaults;
   if (config.installCount === false) out.installCount = false;
   if (config.installCountNotice) out.installCountNotice = true;
+  if (config.installOutcomeNotice) out.installOutcomeNotice = true;
   await writeFile(file, JSON.stringify(out, null, 2) + '\n');
 }
 

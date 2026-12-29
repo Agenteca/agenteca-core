@@ -9,7 +9,7 @@ import {
   pathSegments,
   withRepositoryAt,
 } from './depref.js';
-import { AhubError, type Diagnostic } from './errors.js';
+import { AhubError, type Diagnostic, duringInstall } from './errors.js';
 import {
   copyCommit,
   type GitOptions,
@@ -182,6 +182,8 @@ interface Request {
   ref: DepRef;
   depth: number;
   by?: string;
+  /** The package of the manifest that brings this one, itself most of the time. */
+  from?: string;
   isDev: boolean;
   /** Folder of the declaring package (for local paths) and its allowed root. */
   baseDir: string;
@@ -204,11 +206,12 @@ export async function resolveAll(
   opts: ResolveOptions,
 ): Promise<{ packages: ResolvedPackage[]; diagnostics: Diagnostic[] }> {
   const constraints = new Map<string, Set<string>>();
+  const at: { package?: string } = {};
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      return await resolveOnce(manifest, opts, constraints);
+      return await resolveOnce(manifest, opts, constraints, at);
     } catch (e) {
-      if (!(e instanceof Restart)) throw e;
+      if (!(e instanceof Restart)) throw at.package ? duringInstall(e, { identities: [at.package] }) : e;
     }
   }
   throw new AhubError('RESOLUTION_FAILED', t('dependency resolution does not converge'));
@@ -218,6 +221,8 @@ async function resolveOnce(
   manifest: Manifest,
   opts: ResolveOptions,
   constraints: Map<string, Set<string>>,
+  /** The package of the manifest being read, for an error to say which one it is about. */
+  at: { package?: string },
 ): Promise<{ packages: ResolvedPackage[]; diagnostics: Diagnostic[] }> {
   const diagnostics: Diagnostic[] = [];
   const resolved = new Map<string, ResolvedPackage>();
@@ -257,6 +262,7 @@ async function resolveOnce(
   while (queue.length > 0) {
     const req = queue.shift()!;
     const { ref } = req;
+    at.package = req.from ?? depIdentity(ref);
     if (ref.kind === 'registry') {
       throw new AhubError(
         'UNSUPPORTED',
@@ -404,6 +410,7 @@ async function resolveOnce(
         ref: child,
         depth: req.depth + 1,
         by: pkg.identity,
+        from: at.package,
         isDev: req.isDev,
         baseDir: pkg.dir,
         // What an accepted package brings by itself comes with it.
@@ -414,6 +421,7 @@ async function resolveOnce(
       queue.push(childReq);
     }
   }
+  delete at.package;
   if (refused.size > 0) throw notAccepted([...refused.values()]);
   return { packages: [...resolved.values()], diagnostics };
 }

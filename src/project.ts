@@ -16,7 +16,7 @@ import {
   type PriorPackageState,
 } from './deploy.js';
 import { canonicalDepString, type DepRef, depIdentity, isVirtualFile, parseDepString } from './depref.js';
-import { AhubError, type Diagnostic } from './errors.js';
+import { AhubError, type Diagnostic, duringInstall, failedInstall, type FailedInstall } from './errors.js';
 import { defaultCacheDir, type GitOptions } from './git.js';
 import {
   emptyLockfile,
@@ -188,6 +188,8 @@ export interface PreparedInstall {
   removedPackages: string[];
   /** Their names, in the same order: an identity can be a number, in a private space. */
   removedNames: string[];
+  /** Those that the request names, without what they had brought, and the tools they were for. */
+  removedByName: Array<{ identity: string; targets: string[] }>;
   plan: DeployPlan;
   findings: Finding[];
   /** True if a critical finding forbids deployment without an explicit override. */
@@ -426,7 +428,9 @@ export async function prepareInstall(
   const refresh = new Set<string>();
   for (const ref of req.add ?? []) {
     // Before it is written: the manifest then says where the repository ends.
-    await settleRepository(ref, ctx.git);
+    await settleRepository(ref, ctx.git).catch((e: unknown) => {
+      throw duringInstall(e, { identities: [depIdentity(ref)] });
+    });
     manifestFile.setApmDependency(ref);
     refresh.add(depIdentity(ref));
   }
@@ -440,6 +444,7 @@ export async function prepareInstall(
     const deps = manifestFile.manifest.apm.filter((d) => ids.has(depIdentity(d)));
     return deps.length === 1 ? deps[0] : undefined;
   };
+  const toRemove = new Set<string>();
   for (const query of req.remove ?? []) {
     const dep = direct(query);
     if (!dep)
@@ -447,6 +452,7 @@ export async function prepareInstall(
         query,
       });
     manifestFile.removeApmDependency(depIdentity(dep));
+    toRemove.add(depIdentity(dep));
   }
   let refreshAll = false;
   if (req.update === 'all') refreshAll = true;
@@ -511,6 +517,8 @@ export async function prepareInstall(
   refresh.forEach(leaveToApm);
 
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'ahub-work-'));
+  /** What is being read, for an error to say what it is about. */
+  const about: FailedInstall = { targets: chosen ?? targets };
   try {
     const { packages: resolved, diagnostics: rd } = await resolveAll(manifest, {
       git: ctx.git,
@@ -546,7 +554,9 @@ export async function prepareInstall(
 
     const targetsById = new Map<string, Target[]>();
     const unconnected = new Set<string>();
+    const askedFor = whoAsked(resolved);
     for (const pkg of resolved) {
+      about.identities = [askedFor(pkg.identity)];
       // A transitive package goes to the tools of the package that brought it in.
       let pkgTargets = (pkg.depth > 1 && pkg.resolvedBy && targetsById.get(pkg.resolvedBy)) || targets;
       if (pkg.ref.targets && pkg.ref.targets.length > 0) {
@@ -715,6 +725,11 @@ export async function prepareInstall(
       works.push(work);
     }
 
+    // From here on, an error is about what changes, unless it says better.
+    const changing = new Set(
+      reports.filter((r) => r.change !== 'unchanged').map((r) => askedFor(r.identity)),
+    );
+    about.identities = changing.size === 1 ? [...changing] : [];
     await settleNames(works);
     const given = new Map<string, GivenNames>();
     const renamed: string[] = [];
@@ -742,7 +757,13 @@ export async function prepareInstall(
       });
 
     const findings = await scanFilesInTurns(scanInputs);
-    const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock));
+    const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock)).catch((e: unknown) => {
+      // Two packages in each other's way: the one that was already there is not at fault.
+      const known = failedInstall(e);
+      const both = new Set((known.identities ?? []).map(askedFor));
+      if (both.size > 0) known.identities = [...both].filter((id) => changing.has(id));
+      throw e;
+    });
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
     removedPackages.forEach(leaveToApm);
@@ -764,6 +785,9 @@ export async function prepareInstall(
       packages: reports,
       removedPackages,
       removedNames: removedPackages.map((id) => locked.get(id)?.name ?? id.split('/').at(-1) ?? id),
+      removedByName: removedPackages
+        .filter((id) => toRemove.has(id))
+        .map((identity) => ({ identity, targets: locked.get(identity)?.['x-ahub']?.targets ?? [] })),
       plan: prepared.plan,
       findings,
       blocked: hasBlocking(findings),
@@ -780,8 +804,41 @@ export async function prepareInstall(
     };
   } catch (e) {
     await rm(workDir, { recursive: true, force: true });
-    throw e;
+    throw duringInstall(e, about);
   }
+}
+
+/** Tells which package of the manifest brings a package, itself most of the time. */
+function whoAsked(resolved: ResolvedPackage[]): (identity: string) => string {
+  const byId = new Map(resolved.map((p) => [p.identity, p]));
+  return (identity) => {
+    let id = identity;
+    // Bounded: two packages can name each other.
+    for (let i = 0; i < resolved.length; i++) {
+      const pkg = byId.get(id);
+      if (!pkg?.resolvedBy || pkg.depth === 1) break;
+      id = pkg.resolvedBy;
+    }
+    return id;
+  };
+}
+
+/**
+ * The packages that a refusal is about, among those the person asked for: where the security check found
+ * a serious problem (`scan`), or whose files are in the way (`files`). Without a reason, or when nothing
+ * says which one, the only one that changes.
+ */
+export function concernedPackages(p: PreparedInstall, why?: 'scan' | 'files'): PackageReport[] {
+  const askedFor = whoAsked(p.internal.resolved);
+  const changing = p.packages.filter((r) => r.change !== 'unchanged');
+  const about = changing.filter((r) =>
+    why === 'scan'
+      ? p.findings.some((f) => f.severity === 'critical' && f.path.startsWith(`${r.name}/`))
+      : why === 'files' && p.plan.files.some((f) => f.action === 'conflict' && f.owners.includes(r.identity)),
+  );
+  const ids = new Set((about.length > 0 ? about : changing).map((r) => askedFor(r.identity)));
+  if (about.length === 0 && ids.size > 1) return [];
+  return p.packages.filter((r) => ids.has(r.identity));
 }
 
 function dedupeDiagnostics(list: Diagnostic[]): Diagnostic[] {
@@ -987,6 +1044,11 @@ export async function applyInstall(p: PreparedInstall, opts: InstallOptions = {}
     if (p.manifestChanged) await writeFile(ctx.manifestPath, p.manifestText);
     await writeFile(ctx.lockPath, serializeLockfile(lock, previous));
     return { ...applied, lockfile: lock };
+  } catch (e) {
+    throw duringInstall(e, {
+      identities: concernedPackages(p).map((r) => r.identity),
+      targets: p.appliesTo,
+    });
   } finally {
     await discardInstall(p);
   }

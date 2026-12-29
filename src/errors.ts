@@ -32,6 +32,29 @@ export class AhubError extends Error {
   }
 }
 
+/** What was being installed when an error came. */
+export interface FailedInstall {
+  /** The packages it is about, as the person asked for them (`depIdentity`). */
+  identities?: string[];
+  /** The tools they were for. */
+  targets?: string[];
+}
+
+/** Kept beside the errors rather than in them: it is not part of what is shown. */
+const failedInstalls = new WeakMap<object, FailedInstall>();
+
+/** Notes what an error is about, and gives it back. What is already known stays: it is closer to the cause. */
+export function duringInstall<E>(e: E, about: FailedInstall): E {
+  if (typeof e === 'object' && e !== null) {
+    const known = failedInstalls.get(e);
+    failedInstalls.set(e, { ...about, ...known });
+  }
+  return e;
+}
+
+export const failedInstall = (e: unknown): FailedInstall =>
+  (typeof e === 'object' && e !== null && failedInstalls.get(e)) || {};
+
 /** Non-blocking message: always shown, never silently swallowed. */
 export interface Diagnostic {
   code: string;

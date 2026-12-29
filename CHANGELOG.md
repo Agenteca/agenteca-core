@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- `matchOutcomes` and `sendOutcomes`: what a catalog is told of an installation that failed (`POST /api/v1/outcomes`: the package, its version, the tool, and a reason of a short list, `FAILURE_REASONS`) and of a package that was removed. Never the message of an error. `failureReason` gives the reason of an error code, and nothing when the package is not at fault.
+- `failedInstall(error)`: the packages and the tools that an error of `prepareInstall` or `applyInstall` is about. `concernedPackages(prepared, 'scan' | 'files')`: those that a refusal is about. `PreparedInstall.removedByName`: the packages that a removal names, and their tools.
+- `installOutcomeNotice` in the configuration: the notice that says so was shown.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

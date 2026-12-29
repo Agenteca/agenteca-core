@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rename, rmdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileOp, MergeOp } from './adapters/types.js';
-import { AhubError } from './errors.js';
+import { AhubError, duringInstall } from './errors.js';
 import { fileHash, sha256Hex, stableStringify } from './hash.js';
 import type { MergedEntryRecord, MergedFileRecord } from './lockfile.js';
 import type { Target } from './manifest.js';
@@ -151,14 +151,17 @@ export async function prepareDeploy(
       const existing = planned.get(op.path);
       if (existing) {
         if (existing.hash !== hash) {
-          throw new AhubError(
-            'CONFLICT',
-            t('two sources write "{0}" with different contents ({1} and {2})', [
-              op.path,
-              existing.owners.join(', '),
-              pkg.identity,
-            ]),
-            { path: op.path },
+          throw duringInstall(
+            new AhubError(
+              'CONFLICT',
+              t('two sources write "{0}" with different contents ({1} and {2})', [
+                op.path,
+                existing.owners.join(', '),
+                pkg.identity,
+              ]),
+              { path: op.path },
+            ),
+            { identities: [...existing.owners, pkg.identity] },
           );
         }
         if (!existing.owners.includes(pkg.identity)) existing.owners.push(pkg.identity);
