@@ -258,9 +258,10 @@ export function selectTargets(
   if (detected.length > 0) return detected;
   throw new AhubError(
     'NO_TARGET',
-    t('no target tool detected. Name one with --tool ({0}) or declare "targets:" in apm.yml.', [
-      SUPPORTED_TARGETS.join(', '),
-    ]),
+    t(
+      'no AI assistant was recognized here. Name yours with --tool, for example: --tool claude. The names: {0}. In apm.yml, it is "targets:".',
+      [SUPPORTED_TARGETS.join(', ')],
+    ),
   );
 }
 

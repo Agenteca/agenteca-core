@@ -7,6 +7,8 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'RESOLUTION_FAILED'
   | 'GIT_FAILED'
+  /** Git is not on this computer: no package is at fault. */
+  | 'GIT_MISSING'
   | 'PACKAGE_INVALID'
   | 'SCAN_BLOCKED'
   | 'FILE_MODIFIED'

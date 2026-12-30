@@ -67,6 +67,23 @@ const REFUSED =
 export const isAccessRefused = (e: unknown): boolean =>
   e instanceof AhubError && (e.details as { refused?: boolean } | undefined)?.refused === true;
 
+/** What the `git` of macOS says while the developer tools it belongs to are not installed. */
+const ONLY_A_STUB = /^xcode-select: |^xcrun: error: invalid active developer path/m;
+
+/** The error to give when git itself is not there; nothing when it ran. */
+function missingGit(e: Error, cwd?: string, said = ''): AhubError | undefined {
+  // A folder that is gone gives the same ENOENT as a missing program.
+  const notFound = (e as NodeJS.ErrnoException).code === 'ENOENT' && (!cwd || existsSync(cwd));
+  if (!notFound && !ONLY_A_STUB.test(said)) return undefined;
+  return new AhubError(
+    'GIT_MISSING',
+    t(
+      'installing extensions needs Git, which was not found on this computer. Get it from {0}, then open a new terminal, or restart your editor or assistant, and try again.',
+      ['https://git-scm.com/downloads'],
+    ),
+  );
+}
+
 /** Never exposes credentials present in a URL. */
 function redact(text: string): string {
   return text.replace(/(https?:\/\/)[^/@\s]+@/g, '$1***@');
@@ -86,6 +103,8 @@ export function git(
       { cwd: opts.cwd, env: gitEnv(opts.env), maxBuffer: MAX_ANSWER, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) {
+          const missing = missingGit(err, opts.cwd, String(stderr));
+          if (missing) return reject(missing);
           const detail = redact(String(stderr || err.message).trim())
             // Our own way of answering nothing to its questions.
             .replace(/^error: unable to read askpass response.*\n/m, '');
@@ -453,7 +472,9 @@ function readBlobs(gitDir: string, oids: string[]): Promise<Map<string, Buffer>>
     });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
-    child.on('error', (e) => reject(new AhubError('GIT_FAILED', t('git cat-file failed: {0}', [e.message]))));
+    child.on('error', (e) =>
+      reject(missingGit(e) ?? new AhubError('GIT_FAILED', t('git cat-file failed: {0}', [e.message]))),
+    );
     child.on('close', (code) => {
       if (code !== 0)
         return reject(new AhubError('GIT_FAILED', t('git cat-file exited with code {0}', [code])));
