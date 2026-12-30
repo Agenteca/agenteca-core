@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-30
+
 ### Added
 
 - Error `GIT_MISSING`: git is not on this computer, or is only the stub of macOS. The message says where to get it. It was `GIT_FAILED`, with the words of the system (`spawn git ENOENT`). Catalogs are told nothing about it: no package is at fault.
