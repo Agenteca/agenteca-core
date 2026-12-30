@@ -736,6 +736,7 @@ describe('adaptateur Junie', () => {
         prompts: [prim('prompt', 'fix', 'Fix $ARGUMENTS now.\n', { description: 'Fix it.' })],
         instructions: [prim('instruction', 'naming', 'Use clear names.\n', {})],
         hooks: [],
+        workflows: [],
         mcp: [],
         sourceFiles: [],
         diagnostics: [],

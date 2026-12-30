@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { hookLeftOut } from './adapters/common.js';
 import { packageScripts } from './changes.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { MANIFEST_FILE, type Manifest, ManifestFile, type McpDependency } from './manifest.js';
@@ -54,6 +55,15 @@ export interface HookPrimitive {
   raw: Buffer;
 }
 
+/** A script that chains the agents of a plugin. Only Claude Code runs them. */
+export interface WorkflowPrimitive {
+  kind: 'workflow';
+  /** The name it gives itself (`meta.name`). */
+  name: string;
+  sourcePath: string;
+  raw: Buffer;
+}
+
 /** `package_type` of the lockfile, under the names of the apm tool: it restores a package from them. */
 export type PackageType =
   | 'apm_package'
@@ -77,6 +87,7 @@ export interface PackageContent {
   prompts: TextPrimitive[];
   instructions: TextPrimitive[];
   hooks: HookPrimitive[];
+  workflows: WorkflowPrimitive[];
   mcp: McpDependency[];
   /** Files outside of all these that their texts name, to install with them. */
   shared?: SharedFiles;
@@ -381,6 +392,74 @@ async function readHooks(
   return out;
 }
 
+/** Where the code of a script begins, after its comments. */
+function codeStart(text: string): number {
+  let at = 0;
+  for (;;) {
+    at += /^\s*/.exec(text.slice(at, at + 10_000))![0].length;
+    const end = text.startsWith('//', at)
+      ? text.indexOf('\n', at)
+      : text.startsWith('/*', at)
+        ? text.indexOf('*/', at + 2) + 1
+        : 0;
+    if (end <= 0) return at;
+    at = end + 1;
+  }
+}
+
+/** `export const meta = { name: 'scan', … }`: a workflow gives its name first. */
+const WORKFLOW_NAME = /^(export\s+const\s+meta\s*=\s*\{(?:[^{}]*?[\s,])?name\s*:\s*)(['"`])([\w.-]+)\2/;
+
+/** The script of a workflow under another name. */
+export function renameWorkflow(raw: Buffer, name: string): Buffer {
+  const text = raw.toString('utf8');
+  const at = codeStart(text);
+  const renamed = text
+    .slice(at)
+    .replace(WORKFLOW_NAME, (_, before: string, quote: string) => before + quote + name + quote);
+  return Buffer.from(text.slice(0, at) + renamed, 'utf8');
+}
+
+/** A path that a plugin manifest gives, inside the package. */
+function declaredPath(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const rel = path.posix.normalize(value.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/$/, '');
+  return !rel || rel.startsWith('..') || path.posix.isAbsolute(rel) ? undefined : rel;
+}
+
+/** The workflows of a plugin: those of `workflows/`, or the files and the folders that its manifest gives. */
+async function readWorkflows(
+  root: string,
+  declared: unknown,
+  diagnostics: Diagnostic[],
+): Promise<WorkflowPrimitive[]> {
+  const places = declared === undefined ? ['workflows'] : [declared].flat();
+  const files: string[] = [];
+  for (const place of places) {
+    const rel = declaredPath(place);
+    if (!rel) continue;
+    if (await isFile(path.join(root, rel))) files.push(rel);
+    else if (await isDir(path.join(root, rel)))
+      files.push(...(await readdir(path.join(root, rel))).sort().map((f) => `${rel}/${f}`));
+  }
+  const out: WorkflowPrimitive[] = [];
+  for (const sourcePath of new Set(files)) {
+    const file = path.join(root, sourcePath);
+    if (!sourcePath.endsWith('.js') || !(await isFile(file))) continue;
+    const raw = (await lstat(file)).size > MAX_FILE_BYTES ? undefined : await readFile(file);
+    const text = raw?.toString('utf8') ?? '';
+    const name = WORKFLOW_NAME.exec(text.slice(codeStart(text)))?.[3];
+    if (raw && name) out.push({ kind: 'workflow', name, sourcePath, raw });
+    else
+      diagnostics.push({
+        code: 'WORKFLOW_INVALID',
+        message: t('{0}: this workflow gives no name that can be read; not installed', [sourcePath]),
+        path: sourcePath,
+      });
+  }
+  return out;
+}
+
 /** Converts a plugin `mcpServers` block (Claude format) into MCP dependencies. */
 function mcpFromPluginConfig(json: unknown, diagnostics: Diagnostic[]): McpDependency[] {
   if (json === null || typeof json !== 'object') return [];
@@ -485,6 +564,7 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     prompts: [],
     instructions: [],
     hooks: [],
+    workflows: [],
     mcp: [],
     sourceFiles: [],
     diagnostics,
@@ -528,9 +608,8 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     if (pluginJson && 'skills' in pluginJson) {
       const declared = Array.isArray(pluginJson.skills) ? pluginJson.skills : [pluginJson.skills];
       for (const d of declared) {
-        if (typeof d !== 'string') continue;
-        const rel = path.posix.normalize(d.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/$/, '');
-        if (!rel || rel.startsWith('..') || path.posix.isAbsolute(rel)) continue;
+        const rel = declaredPath(d);
+        if (!rel) continue;
         const direct = await readSkill(path.join(dir, rel), path.posix.basename(rel), rel, diagnostics);
         if (direct) content.skills.push(direct);
         else content.skills.push(...(await readSkillsDir(dir, rel, diagnostics)));
@@ -541,6 +620,7 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     content.agents.push(...(await readTextPrimitives(dir, 'agents', 'agent', '.md', diagnostics)));
     content.prompts.push(...(await readTextPrimitives(dir, 'commands', 'prompt', '.md', diagnostics)));
     content.hooks.push(...(await readHooks(dir, ['hooks'], diagnostics, ['hooks.json'])));
+    content.workflows.push(...(await readWorkflows(dir, pluginJson?.workflows, diagnostics)));
     const mcpJson =
       (await readJson(path.join(dir, '.mcp.json'))) ?? (await readJson(path.join(dir, 'mcp.json')));
     content.mcp.push(...mcpFromPluginConfig(mcpJson, diagnostics));
@@ -571,6 +651,7 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
   content.agents = dedupeByName(content.agents, t('agent'), diagnostics);
   content.prompts = dedupeByName(content.prompts, t('command'), diagnostics);
   content.instructions = dedupeByName(content.instructions, t('instruction'), diagnostics);
+  content.workflows = dedupeByName(content.workflows, t('workflow'), diagnostics);
   content.mcp = dedupeByName(content.mcp, t('MCP server'), diagnostics);
 
   // Source files kept, for the security scan and the preview before installation.
@@ -587,7 +668,7 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
       add(s.sourceDir === '.' ? f.relPath : `${s.sourceDir}/${f.relPath}`, f.bytes, f.executable);
   }
   for (const p of [...content.agents, ...content.prompts, ...content.instructions]) add(p.sourcePath, p.raw);
-  for (const h of content.hooks) add(h.sourcePath, h.raw);
+  for (const h of [...content.hooks, ...content.workflows]) add(h.sourcePath, h.raw);
   for (const extra of ['.mcp.json', 'mcp.json', '.claude-plugin/plugin.json', 'plugin.json']) {
     const p = path.join(dir, extra);
     if (content.layout === 'plugin' && (await isFile(p))) add(extra, await readFile(p));
@@ -689,7 +770,10 @@ export interface PackageSummary {
   agents: string[];
   commands: string[];
   instructions: string[];
-  hooks: Array<{ name: string; events: string[] }>;
+  /** `notInstalled`: what is left out for every tool, since it starts a script of the package by itself. */
+  hooks: Array<{ name: string; events: string[]; notInstalled?: 'all' | 'some' }>;
+  /** Scripts that chain its agents: only Claude Code runs them. */
+  workflows: string[];
   mcpServers: Array<{ name: string; transport?: string; command?: string; args?: string[]; url?: string }>;
   /** Scripts among the files, by path: the assistant may run them during a task, never the installation. */
   scripts: string[];
@@ -715,7 +799,11 @@ export function summarizePackage(content: PackageContent): PackageSummary {
     agents: content.agents.map((a) => a.name),
     commands: content.prompts.map((p) => p.name),
     instructions: content.instructions.map((i) => i.name),
-    hooks: content.hooks.map((h) => ({ name: h.name, events: Object.keys(h.events) })),
+    hooks: content.hooks.map((h) => {
+      const notInstalled = hookLeftOut(h);
+      return { name: h.name, events: Object.keys(h.events), ...(notInstalled ? { notInstalled } : {}) };
+    }),
+    workflows: content.workflows.map((w) => w.name),
     mcpServers: content.mcp.map((m) => {
       const o: PackageSummary['mcpServers'][number] = { name: m.name };
       if (m.transport) o.transport = m.transport;

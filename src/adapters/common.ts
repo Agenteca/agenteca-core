@@ -208,6 +208,20 @@ export interface TranslatedHook {
   timeout?: number;
 }
 
+/** Whether the command of a hook starts a script that comes with the package: such a hook is not installed. */
+const startsBundledScript = (command: string): boolean =>
+  /\$\{?[A-Z_]*PLUGIN_ROOT\}?/.test(command) || /(^|\s|["'])\.\.?\//.test(command);
+
+/** What is left out of a hook for every tool, whatever the tool; undefined when nothing is. */
+export function hookLeftOut(hook: HookPrimitive): 'all' | 'some' | undefined {
+  const handlers = Object.values(hook.events).flatMap((groups) => groups.flatMap((g) => g.hooks));
+  const out = handlers.filter(
+    (h) => (h.type ?? 'command') !== 'command' || startsBundledScript(String(h.command ?? '')),
+  );
+  if (out.length === 0) return undefined;
+  return out.length === handlers.length ? 'all' : 'some';
+}
+
 /**
  * Translates the hooks of a package for a target. Anything that has no
  * safe equivalent is skipped with a diagnostic, never guessed.
@@ -259,7 +273,7 @@ export function translateHooks(
             continue;
           }
           const command = handler.command;
-          if (/\$\{?[A-Z_]*PLUGIN_ROOT\}?/.test(command) || /(^|\s|["'])\.\.?\//.test(command)) {
+          if (startsBundledScript(command)) {
             skip(
               h,
               'HOOK_SCRIPT_BUNDLE_UNSUPPORTED',

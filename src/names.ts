@@ -149,18 +149,47 @@ function mentions(
     );
 }
 
+/**
+ * A plugin calls what it brings `<plugin>:<name>`. Its parts are installed one by one, without the
+ * plugin: an assistant only knows them by their name, and does not find the other one.
+ */
+function withoutPrefix(text: string, content: PackageContent, given: GivenNames, script: boolean): string {
+  if (!text.includes(`${content.name}:`)) return text;
+  // The only thing that keeps its prefix, see the Claude Code adapter.
+  const workflows = new Set(content.workflows.map((w) => w.name));
+  const { skills, agents } = primitives(content);
+  const names = new Map<string, string>();
+  const add = (group: NameGroup, list: Array<{ name: string }>): void => {
+    for (const { name } of list)
+      if (!workflows.has(name) && !names.has(name)) names.set(name, given[group]?.[name] ?? name);
+  };
+  // A script of a workflow only starts agents.
+  if (script) add('agents', agents);
+  add('skills', skills);
+  add('agents', agents);
+  return text.replace(
+    new RegExp(`(?<![\\w.:-]|[\\w.:/-]/)${escaped(content.name)}:([\\w.-]*\\w)(?![\\w/-]|:\\w)`, 'g'),
+    (whole, name: string) => names.get(name) ?? whole,
+  );
+}
+
 /** Puts the names given to what a package brings in the texts it installs. */
 export function writeNames(files: FileOp[], content: PackageContent, given: GivenNames): void {
+  const isWorkflow = (op: FileOp): boolean =>
+    op.primitive === 'workflow' ||
+    (op.path.startsWith(`${SHARED_FOLDER}/`) &&
+      content.workflows.some((w) => op.path.endsWith(`/${w.sourcePath}`)));
   const names = (['skills', 'agents'] as const).flatMap((group) =>
     Object.entries(given[group] ?? {}).map(([name, to]) => ({ group, name, to })),
   );
-  if (names.length === 0) return;
   const paths = files.map((f) => f.path);
   for (const op of files) {
-    if (!/\.(md|mdc|txt|toml)$/i.test(op.path)) continue;
+    const script = isWorkflow(op);
+    if (!script && !/\.(md|mdc|txt|toml)$/i.test(op.path)) continue;
     const text = op.bytes.toString('utf8');
     const at = { file: op.path, files: paths, pkg: content.name };
-    const written = names.reduce((s, x) => mentions(s, at, x), text);
+    const renamed = script ? text : names.reduce((s, x) => mentions(s, at, x), text);
+    const written = withoutPrefix(renamed, content, given, script);
     if (written !== text) op.bytes = Buffer.from(written, 'utf8');
   }
 }

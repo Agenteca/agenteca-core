@@ -10,7 +10,7 @@ export interface FileOp {
   path: string;
   bytes: Buffer;
   executable?: boolean;
-  primitive: 'skill' | 'agent' | 'command' | 'instruction' | 'hook';
+  primitive: 'skill' | 'agent' | 'command' | 'instruction' | 'hook' | 'workflow';
   target: Target;
 }
 

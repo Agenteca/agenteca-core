@@ -1,3 +1,4 @@
+import { renameWorkflow } from '../package.js';
 import { withFrontmatter } from '../yaml.js';
 import {
   capabilityDiagnostic,
@@ -15,8 +16,24 @@ import {
 import type { Adapter } from './types.js';
 
 /**
+ * Other fields of an agent that Claude Code reads. Those that would widen what it may do (`hooks`,
+ * `mcpServers`, `permissionMode`) stay out, as Claude Code itself ignores them in a plugin.
+ */
+const AGENT_FIELDS = [
+  'disallowedTools',
+  'skills',
+  'maxTurns',
+  'effort',
+  'omitClaudeMd',
+  'memory',
+  'background',
+  'isolation',
+  'color',
+];
+
+/**
  * Claude Code. Paths checked in the official documentation (10 November 2026):
- * `.claude/{agents,skills,commands,rules}`, hooks in `.claude/settings.json`,
+ * `.claude/{agents,skills,commands,rules,workflows}`, hooks in `.claude/settings.json`,
  * MCP servers in `.mcp.json` (project) or `~/.claude.json` (user).
  */
 export const claudeAdapter: Adapter = (content, ctx) => {
@@ -39,6 +56,7 @@ export const claudeAdapter: Adapter = (content, ctx) => {
       r.diagnostics.push(capabilityDiagnostic(a, 'claude', ['tools']));
     }
     if (typeof fm.model === 'string') out.model = fm.model;
+    for (const k of AGENT_FIELDS) if (fm[k] !== undefined) out[k] = fm[k];
     r.files.push({
       path: `${base}/agents/${a.name}.md`,
       bytes: text(withFrontmatter(out, a.body)),
@@ -80,6 +98,17 @@ export const claudeAdapter: Adapter = (content, ctx) => {
       target: 'claude',
     });
   }
+
+  // The texts of a plugin call its workflows `<plugin>:<name>`: they keep that name, which Claude Code
+  // takes from the script (checked with version 2.1.310), whatever the file is called.
+  const prefix = /^[\w.-]+$/.test(content.name) ? `${content.name}:` : '';
+  for (const w of content.workflows)
+    r.files.push({
+      path: `${base}/workflows/${ctx.packageSlug}-${w.name}.js`,
+      bytes: renameWorkflow(w.raw, prefix + w.name),
+      primitive: 'workflow',
+      target: 'claude',
+    });
 
   const th = translateHooks(content.hooks, 'claude', { supportsMatcher: true, passUnknownEvents: true });
   r.diagnostics.push(...th.diagnostics);

@@ -44,6 +44,7 @@ const PROBE: PackageContent = {
   prompts: [],
   instructions: [],
   hooks: [],
+  workflows: [],
   mcp: [],
   sourceFiles: [],
   diagnostics: [],

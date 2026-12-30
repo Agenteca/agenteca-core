@@ -99,7 +99,8 @@ Error codes, JSON fields and the content of deployed files never depend on the l
 
 ## Known limits (v0.1)
 
-- **Hooks with scripts.** A hook whose command points to a script of the package (`${PLUGIN_ROOT}/…`, `./…`) is skipped with a warning. Only inline commands are deployed.
+- **Hooks with scripts.** A hook whose command points to a script of the package (`${PLUGIN_ROOT}/…`, `./…`) is skipped with a warning. Only inline commands are deployed. The plan says so in plain words.
+- **Workflows are for Claude Code.** The scripts of a plugin that chain its agents (`workflows/*.js`) are written in `.claude/workflows/`. No other tool has them.
 - **Files named by a skill, an agent, a command or an instruction.** Those of the package are installed in `.agents/shared/`. A path is found when it starts with `./`, `../` or the root of the plugin (`${CLAUDE_PLUGIN_ROOT}/…`); a file of another package, or a path built by a script, is not.
 - **Hooks are not portable.** Event names are translated through a table; an event with no equivalent is skipped with a warning. The data a hook receives differs between tools and is not adapted.
 - **Copilot and hook matchers.** Copilot has no per-tool matcher: a hook with a `matcher` is not deployed there, so that it is not widened to every tool.

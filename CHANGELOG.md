@@ -5,6 +5,18 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added
+
+- Workflows, the scripts of a plugin that chain its agents (`workflows/*.js`, or the key `workflows` of its manifest), are installed for Claude Code, in `.claude/workflows/`. They were left out without a word: a skill that starts one, such as the scan of `claude-security`, failed. They are part of the files that are scanned and compared.
+- Notice `PARTS_NOT_INSTALLED_NOTICE`, in plain words, for what an installation leaves out: the hooks that start a script of the package, and the workflows for the other tools.
+- `PackageSummary`: `workflows`, and `notInstalled` (`all` or `some`) on the hooks that are left out for every tool.
+
+### Changed
+
+- The parts of a plugin that its own texts call by the name of the plugin (`<plugin>:<name>`) are called by the name that they have once installed: 45 packages of the catalog of Agenteca did not find their own skills, agents or commands.
+- Agents keep, for Claude Code, the fields `disallowedTools`, `skills`, `maxTurns`, `effort`, `omitClaudeMd`, `memory`, `background`, `isolation` and `color`. Without the first one, an agent could use the tools that its author takes from it.
+- An earlier version of `ahub` refuses a plugin of a private space whose workflows are named nowhere in its texts: the content that it computes is not the one that this version recorded.
+
 ## [0.12.1] - 2026-12-30
 
 ### Added

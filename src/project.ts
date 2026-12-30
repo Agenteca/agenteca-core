@@ -30,7 +30,7 @@ import {
   serializeLockfile,
   spaceFilesUrl,
 } from './lockfile.js';
-import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target } from './manifest.js';
+import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target, TARGET_LABELS } from './manifest.js';
 import { compareUrl, describeChanges, type PackageChanges } from './changes.js';
 import {
   type PackageContent,
@@ -612,10 +612,13 @@ export async function prepareInstall(
       const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
       const owner = pkg.ref.repoUrl?.split('/').at(-2) ?? pkg.ref.space;
       const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
+      /** The tools that get no automation of the package, or not all of them, or none of its workflows. */
+      let without: Record<'hooks' | 'someHooks' | 'workflows', Target[]>;
       /** What the package gives its tools, with the names of what it brings. */
       const build = async (names: GivenNames): Promise<AdapterResult> => {
         const built: AdapterResult = { files: [], merges: [], executables: [], diagnostics: [] };
         const { files } = built;
+        without = { hooks: [], someHooks: [], workflows: [] };
         const named = withNames(content, names);
         const { content: marked, marks } = markShared(named);
         for (const target of pkgTargets) {
@@ -640,6 +643,11 @@ export async function prepareInstall(
             })),
           );
           built.diagnostics.push(...res.diagnostics);
+          if (prevTargets.includes(target)) continue;
+          if (res.diagnostics.some((d) => d.code.startsWith('HOOK_')))
+            without[res.executables.some((e) => e.kind === 'hook') ? 'someHooks' : 'hooks'].push(target);
+          if (content.workflows.length > 0 && !res.files.some((f) => f.primitive === 'workflow'))
+            without.workflows.push(target);
         }
         const shared = placeShared(named, marks, files, sharedFolder, ctx.scope);
         // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
@@ -676,6 +684,34 @@ export async function prepareInstall(
             [pkg.content.name, pkgTargets.join(', ')],
           ),
         });
+      } else {
+        // In plain words: the details, meant for authors, are in the other diagnostics.
+        const say = (tools: Target[], message: string): void => {
+          if (tools.length > 0) diagnostics.push({ code: 'PARTS_NOT_INSTALLED_NOTICE', message });
+        };
+        const { hooks, someHooks, workflows } = without!;
+        const about = (tools: Target[]): string[] => [
+          pkg.content.name,
+          tools.map((x) => TARGET_LABELS[x]).join(', '),
+        ];
+        say(
+          hooks,
+          t('{0}: its automations (what it does by itself) are not installed for {1}.', about(hooks)),
+        );
+        say(
+          someHooks,
+          t(
+            '{0}: some of its automations (what it does by itself) are not installed for {1}.',
+            about(someHooks),
+          ),
+        );
+        say(
+          workflows,
+          t(
+            '{0}: its workflows (several agents that work in turn) only exist in Claude Code; not installed for {1}.',
+            about(workflows),
+          ),
+        );
       }
       for (const f of pkg.content.sourceFiles)
         scanInputs.push({ path: `${pkg.content.name}/${f.relPath}`, bytes: f.bytes });
