@@ -285,8 +285,8 @@ describe('adaptateur GitHub Copilot', () => {
       '.github/agents/reviewer.agent.md',
       '.github/hooks/demo-pack-notify.json',
       '.github/instructions/style.instructions.md',
-      '.github/mcp.json',
       '.github/prompts/summarize.prompt.md',
+      '.mcp.json',
       '.vscode/mcp.json',
     ]);
     // Copilot has no per-tool matcher: the filtered hook is skipped rather than widened.
@@ -305,12 +305,61 @@ describe('adaptateur GitHub Copilot', () => {
         },
       },
     });
-    expect(JSON.parse(snapshot['.github/mcp.json']!).mcpServers['demo-server']).toMatchObject({
-      type: 'local',
-      command: 'npx',
-      tools: ['*'],
+    // The form of Claude Code, which reads the same file and refuses a remote server with `tools`.
+    expect(JSON.parse(snapshot['.mcp.json']!)).toEqual({
+      mcpServers: {
+        'demo-server': {
+          type: 'stdio',
+          command: 'npx',
+          args: ['-y', '@example/demo-mcp'],
+          env: { DEMO_TOKEN: '${DEMO_TOKEN}' },
+        },
+      },
     });
     expect(after).toEqual([]);
+  });
+
+  it('keeps the list of allowed tools of a server, when the package gives one', async () => {
+    const content = await demoContent();
+    content.mcp[0]!.tools = ['search'];
+    const res = ADAPTERS.copilot(content, { scope: 'project', packageSlug: 'demo-pack' });
+    const entry = res.merges.find((m) => m.path === '.mcp.json')!.entries[0]!;
+    expect(entry.value).toMatchObject({ command: 'npx', tools: ['search'] });
+  });
+
+  it('moves the servers of an older version out of .github/mcp.json', async () => {
+    const root = await tmpDir('ahub-copilot-');
+    const mine = { mcpServers: { mine: { type: 'http', url: 'https://mine.example/mcp' } } };
+    const old = { type: 'local', command: 'npx', args: ['-y', '@example/demo-mcp'], tools: ['*'] };
+    await writeTree(root, {
+      '.github/mcp.json': JSON.stringify({ mcpServers: { ...mine.mcpServers, 'demo-server': old } }, null, 2),
+    });
+    const res = ADAPTERS.copilot(await demoContent(), { scope: 'project', packageSlug: 'demo-pack' });
+    const identity = 'github.com/acme/demo-pack';
+    const prepared = await prepareDeploy(
+      root,
+      [{ identity, name: 'demo-pack', files: res.files, merges: res.merges }],
+      [
+        {
+          identity,
+          files: {},
+          merged: [
+            {
+              path: '.github/mcp.json',
+              format: 'json',
+              kind: 'mcp',
+              target: 'copilot',
+              entries: [{ type: 'key', keyPath: ['mcpServers', 'demo-server'], value: old }],
+            },
+          ],
+        },
+      ],
+    );
+    expect(prepared.plan.conflicts).toEqual([]);
+    await applyDeploy(prepared);
+    const read = async (rel: string) => JSON.parse(await readFile(path.join(root, rel), 'utf8'));
+    expect(await read('.github/mcp.json')).toEqual(mine);
+    expect(Object.keys((await read('.mcp.json')).mcpServers)).toEqual(['demo-server']);
   });
 
   it('uses ~/.copilot in user scope', async () => {
@@ -1003,11 +1052,11 @@ describe('multi-target deployment', () => {
     expect(shared.targets.sort()).toEqual(['antigravity', 'codex', 'mistral']);
   });
 
-  it('shares the .mcp.json entry between Claude Code, Qoder and CodeBuddy', async () => {
+  it('shares the .mcp.json entry between Claude Code, Copilot, Qoder and CodeBuddy', async () => {
     const root = await tmpDir();
     const content = await demoContent();
     const ops: PackageOps = { identity: 'id', name: 'demo-pack', files: [], merges: [] };
-    for (const t of ['claude', 'qoder', 'codebuddy'] as Target[]) {
+    for (const t of ['claude', 'copilot', 'qoder', 'codebuddy'] as Target[]) {
       const r = ADAPTERS[t](content, { scope: 'project', packageSlug: 'demo-pack' });
       ops.files.push(...r.files);
       ops.merges.push(...r.merges);

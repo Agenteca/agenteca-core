@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.14.1] - 2027-01-01
+
+### Fixed
+
+- GitHub Copilot: the MCP servers of a project are written to `.mcp.json`, no longer to `.github/mcp.json`. Copilot (CLI 1.0.129) ignores the whole of `.github/mcp.json` as soon as the project has a `.mcp.json`, the file of Claude Code: the servers were installed and never seen. Projects that use both assistants share the entry. The next `ahub install` or `ahub update` of a project moves its servers. `.vscode/mcp.json` is still written, for the older sessions of VS Code.
+
 ## [0.14.0] - 2026-12-31
 
 ### Added

@@ -4,7 +4,7 @@ TypeScript library of Agenteca: it reads AI agent packages from git repositories
 
 It implements the **OpenAPM** format (`apm.yml`, `apm.lock.yaml`; v0.1, and the lockfile of v1.0) without depending on the `apm` tool. The `ahub` CLI, the server and the editor extensions all build on it.
 
-> Status: 0.14.0. The API may change until 1.0; OpenAPM itself reached 1.0 in December 2026.
+> Status: 0.14.1. The API may change until 1.0; OpenAPM itself reached 1.0 in December 2026.
 
 ## What it does
 
@@ -54,7 +54,7 @@ Project scope. In user scope, the same folders under `~` (`~/.copilot/` for Copi
 | ----------------- | --------------------------- | -------------------- | ----------------------------- | -------------------------------------------------------- | -------------------------------------------- | --------------------------------------- |
 | Claude Code       | `.claude/agents/*.md`       | `.claude/skills/`    | `.claude/commands/*.md`       | `.claude/rules/*.md`                                     | `.claude/settings.json`                      | `.mcp.json`                             |
 | Codex             | `.codex/agents/*.toml`      | `.agents/skills/`    | converted to skills           | not deployed                                             | `.codex/hooks.json`                          | `.codex/config.toml`                    |
-| Copilot           | `.github/agents/*.agent.md` | `.agents/skills/`    | `.github/prompts/*.prompt.md` | `.github/instructions/`                                  | `.github/hooks/*.json`                       | `.vscode/mcp.json` + `.github/mcp.json` |
+| Copilot           | `.github/agents/*.agent.md` | `.agents/skills/`    | `.github/prompts/*.prompt.md` | `.github/instructions/`                                  | `.github/hooks/*.json`                       | `.mcp.json` + `.vscode/mcp.json`        |
 | Cursor            | `.cursor/agents/*.md`       | `.agents/skills/`    | `.cursor/commands/*.md`       | `.cursor/rules/*.mdc`                                    | `.cursor/hooks.json`                         | `.cursor/mcp.json`                      |
 | OpenCode          | `.opencode/agents/*.md`     | `.agents/skills/`    | `.opencode/commands/*.md`     | `.opencode/instructions/*.md`, listed in `opencode.json` | not deployed                                 | `opencode.json` (`mcp.servers`)         |
 | Antigravity       | `.agents/agents/*.md`       | `.agents/skills/`    | converted to skills           | `.agents/rules/*.md`                                     | `.agents/hooks.json`                         | `.agents/mcp_config.json`               |

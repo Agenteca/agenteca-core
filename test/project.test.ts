@@ -656,7 +656,8 @@ describe('cycle de vie complet', () => {
       before.filter((x) => x.startsWith('claude ')).map((x) => x.replace('mcp installed', 'mcp new')),
     );
     expect(again.filter((x) => x.startsWith('codex mcp'))).toEqual(['codex mcp new']);
-    expect(again.filter((x) => /^(cursor|gemini|copilot) /.test(x) && x.endsWith('new'))).toEqual([]);
+    expect(again.filter((x) => x.startsWith('copilot mcp'))).toEqual(['copilot mcp new']);
+    expect(again.filter((x) => /^(cursor|gemini) /.test(x) && x.endsWith('new'))).toEqual([]);
   });
 
   it('tells which tools a package installs something for, and warns when it installs nothing', async () => {
