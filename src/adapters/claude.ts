@@ -31,6 +31,14 @@ const AGENT_FIELDS = [
   'color',
 ];
 
+/** `Read`, `Bash(git log:*, git diff:*)`, `mcp__github__*`: the way Claude Code names its tools. */
+const isClaudeToolList = (tools: string[]): boolean =>
+  tools
+    .join(',')
+    .replace(/\([^()]*\)/g, '')
+    .split(',')
+    .every((name) => /^(\*|[A-Z][A-Za-z]*|mcp__[\w*.-]+)$/.test(name.trim()));
+
 /**
  * Claude Code. Paths checked in the official documentation (10 November 2026):
  * `.claude/{agents,skills,commands,rules,workflows}`, hooks in `.claude/settings.json`,
@@ -52,8 +60,8 @@ export const claudeAdapter: Adapter = (content, ctx) => {
     };
     if (tools) {
       out.tools = tools.join(', ');
-      // Tool names are specific to each product: passed as is, reported (req-tg-006).
-      r.diagnostics.push(capabilityDiagnostic(a, 'claude', ['tools']));
+      // Passed as is: exact when written for Claude Code, reported for the names of another product (req-tg-006).
+      if (!isClaudeToolList(tools)) r.diagnostics.push(capabilityDiagnostic(a, 'claude', ['tools']));
     }
     if (typeof fm.model === 'string') out.model = fm.model;
     for (const k of AGENT_FIELDS) if (fm[k] !== undefined) out[k] = fm[k];

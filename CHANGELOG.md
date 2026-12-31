@@ -5,6 +5,16 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
+### Added
+
+- `CatalogEntry.example`: something to ask an extension once it is installed, as an Agenteca catalog gives it in its lists.
+
+### Fixed
+
+- Claude Code: an agent whose `tools` are named the way Claude Code names them no longer raises `AGENT_CAPABILITY_NOT_PRESERVED`. The list is written as it is: nothing is lost. The names of another product (`read`, `search`) are still reported.
+
 ## [0.13.1] - 2026-12-31
 
 ### Security

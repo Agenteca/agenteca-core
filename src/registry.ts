@@ -188,6 +188,9 @@ async function servedEntries(
         rating.average <= 5
       )
         e.rating = { average: rating.average, count: rating.count };
+      const example: unknown = Array.isArray(it.examples) ? it.examples[0] : undefined;
+      if (typeof example === 'string' && example.trim() && example.length <= 500)
+        e.example = example.trim().replace(/\s+/g, ' ');
       const choice = it.choice as Record<string, unknown> | null | undefined;
       if (choice && (choice.kind === 'task' || choice.kind === 'app'))
         e.choice = {

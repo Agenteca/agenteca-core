@@ -41,6 +41,8 @@ export interface CatalogEntry {
    * its files can be read without cloning the repository.
    */
   apiUrl?: string;
+  /** Something to ask once it is installed, in the language of ahub when known (Agenteca servers). */
+  example?: string;
   /** Its place in the pack that was asked for, when the catalog says it. */
   choice?: PackChoice;
 }

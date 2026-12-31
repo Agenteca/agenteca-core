@@ -198,6 +198,28 @@ describe('adaptateur Claude Code', () => {
     );
   });
 
+  it('warns about the tools of an agent only when Claude Code may read them otherwise', async () => {
+    const codes = async (tools: string) => {
+      const dir = await tmpDir();
+      await writeTree(dir, {
+        '.apm/agents/a.agent.md': `---\nname: a\ndescription: A.\ntools: ${tools}\n---\nBody\n`,
+      });
+      await writeTree(dir, { 'apm.yml': 'name: a\nversion: 1.0.0\n' });
+      const { files, diagnostics } = ADAPTERS.claude(await readPackage(dir, 'a'), {
+        scope: 'project',
+        packageSlug: 'a',
+      });
+      const { frontmatter } = splitFrontmatter(files[0]!.bytes.toString(), 'a');
+      return [frontmatter!.tools, ...diagnostics.map((d) => d.code)];
+    };
+    const own = 'Read, Bash(git log:*, git diff:*), mcp__github__*, mcp__*__search';
+    expect(await codes(own)).toEqual([own]);
+    expect(await codes('[Read, "Bash(git diff:*)"]')).toEqual(['Read, Bash(git diff:*)']);
+    // Names of another product: Claude Code knows none of them, or not all.
+    for (const other of ['read, search', 'Read, web/fetch', 'Read, bash(ls)'])
+      expect(await codes(other)).toEqual([other, 'AGENT_CAPABILITY_NOT_PRESERVED']);
+  });
+
   it('writes MCP to ~/.claude.json in user scope', async () => {
     const { deployed, after } = await deployAndRemove('claude', 'user');
     expect(deployed).toContain('.claude.json');

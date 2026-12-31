@@ -86,12 +86,14 @@ describe('Agenteca server registries', () => {
               webUrl: 'https://agenteca.example/packages/1',
               stars: 42,
               rating: { average: 4.5, count: 2 },
+              examples: [' Read this\ncontract. ', 'And this one.'],
               installs: 1234,
             },
             {
               id: 'x',
               name: 'bad',
               source: 'acme/bad',
+              examples: [42],
               webUrl: 'javascript:alert(1)',
               stars: -1,
               rating: { average: null, count: 0 },
@@ -113,6 +115,7 @@ describe('Agenteca server registries', () => {
         rating: { average: 4.5, count: 2 },
         installs: 1234,
         apiUrl: 'https://agenteca.example/api/v1/packages/7',
+        example: 'Read this contract.',
       },
       { name: 'bad', source: 'acme/bad' },
     ]);
