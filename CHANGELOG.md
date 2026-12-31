@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 ### Added
 
 - Workflows, the scripts of a plugin that chain its agents (`workflows/*.js`, or the key `workflows` of its manifest), are installed for Claude Code, in `.claude/workflows/`. They were left out without a word: a skill that starts one, such as the scan of `claude-security`, failed. They are part of the files that are scanned and compared.
