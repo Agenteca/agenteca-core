@@ -179,6 +179,7 @@
   "skill skipped, unsafe folder name: {0}": "skill omitido, nombre de carpeta no seguro: {0}",
   "symbolic link skipped: {0}": "enlace simbólico omitido: {0}",
   "target \"{0}\" declared in apm.yml: no adapter in ahub, ignored": "destino «{0}» declarado en apm.yml: sin adaptador en ahub, ignorado",
+  "the command \"{0}\" cannot be written as one line that does the same thing, hook skipped": "el comando «{0}» no se puede escribir en una sola línea que haga lo mismo, hook omitido",
   "the command refers to a script in the package; deploying hook scripts is not supported in v0.1, hook skipped": "el comando hace referencia a un script del paquete; el despliegue de scripts de hook no se admite en v0.1, hook omitido",
   "the document must be a YAML mapping (req-lk-001)": "el documento debe ser un diccionario YAML (req-lk-001)",
   "the document must be a YAML mapping (req-mf-001)": "el documento debe ser un diccionario YAML (req-mf-001)",

@@ -179,6 +179,7 @@
   "skill skipped, unsafe folder name: {0}": "已跳过 skill，文件夹名称不安全：{0}",
   "symbolic link skipped: {0}": "已跳过符号链接：{0}",
   "target \"{0}\" declared in apm.yml: no adapter in ahub, ignored": "apm.yml 中声明的目标“{0}”：ahub 没有对应的适配器，已忽略",
+  "the command \"{0}\" cannot be written as one line that does the same thing, hook skipped": "命令“{0}”无法写成效果相同的一行命令，已跳过该 hook",
   "the command refers to a script in the package; deploying hook scripts is not supported in v0.1, hook skipped": "该命令引用了包中的脚本；v0.1 不支持部署 hook 脚本，已跳过该 hook",
   "the document must be a YAML mapping (req-lk-001)": "文档必须是 YAML 映射 (req-lk-001)",
   "the document must be a YAML mapping (req-mf-001)": "文档必须是 YAML 映射 (req-mf-001)",

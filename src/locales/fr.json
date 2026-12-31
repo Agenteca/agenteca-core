@@ -179,6 +179,7 @@
   "skill skipped, unsafe folder name: {0}": "skill ignoré, nom de dossier non sûr : {0}",
   "symbolic link skipped: {0}": "lien symbolique ignoré : {0}",
   "target \"{0}\" declared in apm.yml: no adapter in ahub, ignored": "cible « {0} » déclarée dans apm.yml : pas d’adaptateur dans ahub, ignorée",
+  "the command \"{0}\" cannot be written as one line that does the same thing, hook skipped": "la commande « {0} » ne peut pas s’écrire en une seule ligne qui fasse la même chose, hook ignoré",
   "the command refers to a script in the package; deploying hook scripts is not supported in v0.1, hook skipped": "la commande référence un script du paquet ; le déploiement de scripts de hook n’est pas pris en charge en v0.1, hook ignoré",
   "the document must be a YAML mapping (req-lk-001)": "le document doit être un dictionnaire YAML (req-lk-001)",
   "the document must be a YAML mapping (req-mf-001)": "le document doit être un dictionnaire YAML (req-mf-001)",

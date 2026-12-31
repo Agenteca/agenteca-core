@@ -80,8 +80,11 @@ export const antigravityAdapter: Adapter = (content, ctx) => {
       format: 'json',
       kind: 'hooks',
       target: 'antigravity',
-      // hooks.json groups the events under the name of each hook.
-      entries: th.hooks.flatMap((h) => claudeFormHookEntries([h], [`${ctx.packageSlug}-${h.hookName}`])),
+      // hooks.json groups the events under the name of each hook. Only the events of a tool take groups
+      // with a matcher: with one anywhere else, Antigravity skips the whole file (checked with agy 1.6.7).
+      entries: th.hooks.flatMap((h) =>
+        claudeFormHookEntries([h], [`${ctx.packageSlug}-${h.hookName}`], ['SessionStart', 'Stop']),
+      ),
     });
   }
 

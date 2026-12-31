@@ -1,3 +1,4 @@
+import { hookCommand } from './adapters/common.js';
 import { sha256Hex, stableStringify } from './hash.js';
 import type { McpDependency } from './manifest.js';
 import type { HookPrimitive, PackageContent, PkgFile } from './package.js';
@@ -51,7 +52,7 @@ const filesHash = (files: PkgFile[]): string =>
 
 function hookDetail(h: HookPrimitive): string {
   const commands = Object.values(h.events).flatMap((groups) =>
-    groups.flatMap((g) => g.hooks.map((x) => x.command).filter((c): c is string => typeof c === 'string')),
+    groups.flatMap((g) => g.hooks.map((x) => hookCommand(x).shown.trim()).filter(Boolean)),
   );
   return [...new Set(commands)].join(' ; ');
 }

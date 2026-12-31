@@ -182,4 +182,42 @@ describe('automations that are not installed', () => {
     const none = await setUp(plugin(hooks('echo done')));
     expect(notices(await none.add('kit'))).toEqual([]);
   });
+
+  const parts = (...handlers: Record<string, unknown>[]) =>
+    JSON.stringify({ hooks: { Stop: [{ hooks: handlers.map((h) => ({ type: 'command', ...h })) }] } });
+  const script = '${CLAUDE_PLUGIN_ROOT}/hooks/x.sh';
+
+  it('never starts a program without its arguments', async () => {
+    const targets: Target[] = ['claude', 'codex', 'copilot', 'gemini', 'antigravity'];
+    const kit = await setUp(plugin(parts({ command: 'bash', args: [script] })), targets);
+    const prepared = await kit.add('kit');
+    expect(prepared.executables).toEqual([]);
+    expect((await listTree(kit.ctx.root)).filter((f) => !/SKILL\.md$|^apm\./.test(f))).toEqual([]);
+    expect(notices(prepared)).toHaveLength(1);
+    expect(prepared.diagnostics.some((d) => d.code === 'HOOK_SCRIPT_BUNDLE_UNSUPPORTED')).toBe(true);
+  });
+
+  it('writes the arguments on the line only where a shell reads them as they are', async () => {
+    const left = [
+      { command: 'bash', args: ['-c', 'echo $HOME'] },
+      { command: 'echo', args: ['%PATH%'] },
+      { command: 'echo', args: 'one' },
+      { command: 'echo', args: [1] },
+      { command: 'A=1', args: ['x'] },
+      { command: '/my programs/lint', args: [] },
+      { command: 'Get-Date', shell: 'powershell' },
+      { command: 'echo pushed', if: 'Bash(git push *)' },
+    ];
+    const kit = await setUp(
+      plugin(parts({ command: 'npx', args: ['lint@2', '--fix=all', 'src/a.js'] }, ...left)),
+    );
+    const prepared = await kit.add('kit');
+    expect(prepared.executables.map((e) => e.command)).toEqual(['npx lint@2 --fix=all src/a.js']);
+    expect(JSON.parse(await read(kit.ctx, '.claude/settings.json'))).toEqual({
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npx lint@2 --fix=all src/a.js' }] }] },
+    });
+    const refused = prepared.diagnostics.filter((d) => d.code === 'HOOK_COMMAND_UNSUPPORTED');
+    expect(refused).toHaveLength(left.length);
+    expect(refused[0]!.message).toContain('bash -c echo $HOME');
+  });
 });

@@ -5,6 +5,17 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-31
+
+### Security
+
+- A hook written in two parts, `command` and `args` (the form of Claude Code with no shell), lost its arguments: `bash` with a script of the package was installed as `bash` alone, which runs what the assistant sends it, the words of the person included. The arguments are now read, shown and checked with the command. In the catalog of Agenteca, two extensions were concerned: `mercadopago` and `stripe`. The next `ahub install` or `ahub update` of a project takes these hooks out.
+
+### Fixed
+
+- A hook that one command line cannot say (arguments that a shell would change, another shell, a condition `if`) is left out, with the diagnostic `HOOK_COMMAND_UNSUPPORTED`, instead of being installed as something else.
+- Antigravity: the hooks of `SessionStart` and `Stop` are no longer written in groups. It skipped the whole file, other hooks included.
+
 ## [0.13.0] - 2026-12-31
 
 ### Added

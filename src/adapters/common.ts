@@ -212,12 +212,37 @@ export interface TranslatedHook {
 const startsBundledScript = (command: string): boolean =>
   /\$\{?[A-Z_]*PLUGIN_ROOT\}?/.test(command) || /(^|\s|["'])\.\.?\//.test(command);
 
+/** What a shell reads as it is, on every system: the name of a program, and an argument. */
+const PLAIN_PROGRAM = /^[\w@+:./-]+$/;
+const PLAIN_ARGUMENT = /^[\w@+=:,./-]+$/;
+
+/**
+ * The whole command of a hook. Claude Code also takes it in two parts, `command` and `args`, started
+ * without a shell: `command` alone would start another program (`bash` with no script runs what it is
+ * sent, the words of the person included). `line` is undefined when one line cannot say the same thing:
+ * arguments that a shell would change, another shell, or a condition (`if`) that the tools do not have.
+ */
+export function hookCommand(handler: Record<string, unknown>): { shown: string; line?: string } {
+  const command = typeof handler.command === 'string' ? handler.command : '';
+  const { args, shell } = handler;
+  const parts = args === undefined || args === null ? [] : Array.isArray(args) ? args : [args];
+  const shown = [command, ...parts.map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))].join(' ');
+  const plain =
+    args === undefined ||
+    (Array.isArray(args) &&
+      PLAIN_PROGRAM.test(command) &&
+      args.every((a) => typeof a === 'string' && PLAIN_ARGUMENT.test(a)));
+  const same = plain && handler.if === undefined && (shell === undefined || shell === 'bash');
+  return command.trim() && same ? { shown, line: shown } : { shown };
+}
+
 /** What is left out of a hook for every tool, whatever the tool; undefined when nothing is. */
 export function hookLeftOut(hook: HookPrimitive): 'all' | 'some' | undefined {
   const handlers = Object.values(hook.events).flatMap((groups) => groups.flatMap((g) => g.hooks));
-  const out = handlers.filter(
-    (h) => (h.type ?? 'command') !== 'command' || startsBundledScript(String(h.command ?? '')),
-  );
+  const out = handlers.filter((h) => {
+    const { shown, line } = hookCommand(h);
+    return (h.type ?? 'command') !== 'command' || startsBundledScript(shown) || line === undefined;
+  });
   if (out.length === 0) return undefined;
   return out.length === handlers.length ? 'all' : 'some';
 }
@@ -272,14 +297,24 @@ export function translateHooks(
             );
             continue;
           }
-          const command = handler.command;
-          if (startsBundledScript(command)) {
+          const { shown, line: command } = hookCommand(handler);
+          if (startsBundledScript(shown)) {
             skip(
               h,
               'HOOK_SCRIPT_BUNDLE_UNSUPPORTED',
               t(
                 'the command refers to a script in the package; deploying hook scripts is not supported in v0.1, hook skipped',
               ),
+            );
+            continue;
+          }
+          if (command === undefined) {
+            skip(
+              h,
+              'HOOK_COMMAND_UNSUPPORTED',
+              t('the command "{0}" cannot be written as one line that does the same thing, hook skipped', [
+                shown,
+              ]),
             );
             continue;
           }
@@ -426,14 +461,20 @@ export function markdownCommand(p: TextPrimitive, target: Target, dir: string, k
   };
 }
 
-/** Hook groups in the Claude Code form: `hooks.<Event>[] = { matcher?, hooks: [{ type, command, timeout? }] }`. */
+/**
+ * Hook groups in the Claude Code form: `hooks.<Event>[] = { matcher?, hooks: [{ type, command, timeout? }] }`.
+ * `ungrouped`: the events whose list holds the handlers themselves.
+ */
 export function claudeFormHookEntries(
   hooks: TranslatedHook[],
   keyPrefix: string[] = ['hooks'],
+  ungrouped: readonly string[] = [],
 ): MergedEntryRecord[] {
   return hooks.map((h) => {
     const handler: Record<string, unknown> = { type: 'command', command: h.command };
     if (h.timeout !== undefined) handler.timeout = h.timeout;
+    if (ungrouped.includes(h.event))
+      return { type: 'append' as const, keyPath: [...keyPrefix, h.event], value: handler };
     const group: Record<string, unknown> = h.matcher
       ? { matcher: h.matcher, hooks: [handler] }
       : { hooks: [handler] };

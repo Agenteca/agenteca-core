@@ -179,6 +179,7 @@
   "skill skipped, unsafe folder name: {0}": "skill छोड़ा गया, फ़ोल्डर का नाम असुरक्षित: {0}",
   "symbolic link skipped: {0}": "सिम्बॉलिक लिंक छोड़ा गया: {0}",
   "target \"{0}\" declared in apm.yml: no adapter in ahub, ignored": "apm.yml में घोषित लक्ष्य \"{0}\": ahub में कोई अडैप्टर नहीं, अनदेखा किया गया",
+  "the command \"{0}\" cannot be written as one line that does the same thing, hook skipped": "कमांड \"{0}\" को ऐसी एक पंक्ति में नहीं लिखा जा सकता जो वही काम करे, hook छोड़ा गया",
   "the command refers to a script in the package; deploying hook scripts is not supported in v0.1, hook skipped": "कमांड पैकेज की किसी स्क्रिप्ट का संदर्भ देता है; v0.1 में hook स्क्रिप्ट की डिप्लॉयमेंट समर्थित नहीं, hook छोड़ा गया",
   "the document must be a YAML mapping (req-lk-001)": "दस्तावेज़ एक YAML मैपिंग होना चाहिए (req-lk-001)",
   "the document must be a YAML mapping (req-mf-001)": "दस्तावेज़ एक YAML मैपिंग होना चाहिए (req-mf-001)",

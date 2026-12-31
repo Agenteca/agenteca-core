@@ -819,7 +819,7 @@ describe('adaptateur Antigravity', () => {
     expect(JSON.parse(snapshot['.agents/hooks.json']!)).toEqual({
       'demo-pack-notify': {
         PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo avant', timeout: 5 }] }],
-        Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }],
+        Stop: [{ type: 'command', command: 'echo fin' }],
       },
     });
     expect(res.diagnostics.map((d) => d.code)).toEqual([
