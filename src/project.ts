@@ -645,6 +645,7 @@ export async function prepareInstall(
             scope: ctx.scope,
             exists: (rel) => existsSync(path.join(ctx.root, rel)),
             packageSlug: slug(pkg.content.name),
+            targets: pkgTargets,
             ...(req.legacySkillPaths ? { legacySkillPaths: true } : {}),
             ...(pkg.ref.skills ? { skillSubset: pkg.ref.skills.map((s) => names.skills?.[s] ?? s) } : {}),
           });

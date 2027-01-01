@@ -370,12 +370,14 @@ function withDefaults(m: McpDependency): McpDependency {
 export function deployableMcp(
   mcp: McpDependency[],
   target: Target,
+  /** The configuration is for Claude Code alone. */
+  keepDefaults = false,
 ): { servers: McpDependency[]; diagnostics: Diagnostic[]; executables: ExecutableNotice[] } {
   const servers: McpDependency[] = [];
   const diagnostics: Diagnostic[] = [];
   const executables: ExecutableNotice[] = [];
   for (const declared of mcp) {
-    const m = target === 'claude' ? declared : withDefaults(declared);
+    const m = keepDefaults ? declared : withDefaults(declared);
     if (m.registry !== false) {
       diagnostics.push({
         code: 'MCP_REGISTRY_UNSUPPORTED',

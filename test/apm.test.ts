@@ -14,6 +14,7 @@ import {
   parseYamlSafe,
   prepareInstall,
   readPackage,
+  type Target,
 } from '../src/index.js';
 import {
   cleanupTmp,
@@ -280,23 +281,34 @@ describe('MCP server with a value in its address', () => {
       '.claude-plugin/plugin.json': JSON.stringify({ name: 'plug', ...more }),
       '.mcp.json': JSON.stringify({ mcpServers: { plug: { type: 'http', url } } }),
     });
-  const all = ['claude', 'codex', 'copilot', 'cursor', 'gemini', 'kimi', 'opencode', 'trae'] as const;
+  const all = ['codex', 'copilot', 'cursor', 'gemini', 'kimi', 'opencode', 'trae'] as const;
   const configs = ['.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json', '.gemini/settings.json'];
-  configs.push('.kimi-code/mcp.json', 'opencode.json', '.trae/mcp.json');
+  configs.push('.mcp.json', '.kimi-code/mcp.json', 'opencode.json', '.trae/mcp.json');
 
   it('gives its default to the tools that would take it letter for letter', async () => {
     const repo = await plugin('${PLUG_URL:-https://plug.test/mcp}');
     const ctx = await testContext({ 'github.com/acme/plug': repo.dir });
     const { diagnostics } = await install(ctx, { add: [dep('acme/plug')], targets: [...all], initName: 'p' });
     const read = (rel: string) => readFile(path.join(ctx.root, rel), 'utf8');
-    expect(JSON.parse(await read('.mcp.json')).mcpServers.plug.url).toBe(
-      '${PLUG_URL:-https://plug.test/mcp}',
-    );
     for (const rel of configs) {
       expect([rel, (await read(rel)).includes('https://plug.test/mcp')]).toEqual([rel, true]);
       expect([rel, (await read(rel)).includes('${')]).toEqual([rel, false]);
     }
     expect(diagnostics.filter((d) => d.code.startsWith('MCP_VA'))).toEqual([]);
+  });
+
+  it('keeps the variable for Claude Code, as long as its file is not shared', async () => {
+    const repo = await plugin('${PLUG_URL:-https://plug.test/mcp}');
+    const ctx = await testContext({ 'github.com/acme/plug': repo.dir });
+    const url = async () =>
+      JSON.parse(await readFile(path.join(ctx.root, '.mcp.json'), 'utf8')).mcpServers.plug.url;
+    const add = (targets: Target[]) => install(ctx, { add: [dep('acme/plug')], targets, initName: 'p' });
+    await add(['claude', 'cursor']);
+    expect(await url()).toBe('${PLUG_URL:-https://plug.test/mcp}');
+    // Copilot reads the same file: everybody gets the address, and nothing is said to be in the way.
+    const { diagnostics } = await add(['claude', 'cursor', 'copilot']);
+    expect(await url()).toBe('https://plug.test/mcp');
+    expect(diagnostics.map((d) => d.code)).not.toContain('CONFIG_ENTRY_SKIPPED');
   });
 
   it('turns what Claude Code asks for a plugin into an environment variable, and says what to set', async () => {

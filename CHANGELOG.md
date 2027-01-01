@@ -13,7 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ### Fixed
 
-- `${VARIABLE:-value}` in an MCP server is understood by Claude Code only: the other assistants took it letter for letter as the address of the server, which never answered. They now get the value that the author gives by default.
+- `${VARIABLE:-value}` in an MCP server is understood by Claude Code only: the other assistants took it letter for letter as the address of the server, which never answered. They now get the value that the author gives by default, and so does Claude Code where it shares `.mcp.json` with one of them.
 - Codex reads no variable in the address nor in the headers of a server: this is now said.
 - The security check no longer takes the `b` of `\bслово`, in a regular expression, for a letter of the word.
 - A company site that answers 401 to the list of withdrawn packages has none to give: no warning.

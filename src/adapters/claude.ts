@@ -1,3 +1,4 @@
+import type { Target } from '../manifest.js';
 import { renameWorkflow } from '../package.js';
 import { withFrontmatter } from '../yaml.js';
 import {
@@ -38,6 +39,9 @@ const isClaudeToolList = (tools: string[]): boolean =>
     .replace(/\([^()]*\)/g, '')
     .split(',')
     .every((name) => /^(\*|[A-Z][A-Za-z]*|mcp__[\w*.-]+)$/.test(name.trim()));
+
+/** They read the MCP servers of a project in the `.mcp.json` of Claude Code. */
+const SHARE_MCP_JSON = new Set<Target>(['copilot', 'codebuddy', 'qoder']);
 
 /**
  * Claude Code. Paths checked in the official documentation (10 November 2026):
@@ -138,7 +142,9 @@ export const claudeAdapter: Adapter = (content, ctx) => {
     });
   }
 
-  const mcp = deployableMcp(content.mcp, 'claude');
+  // `.mcp.json` of a project is also the file of these tools, which do not say that they read `${VAR:-value}`.
+  const shared = ctx.scope !== 'user' && ctx.targets?.some((x) => SHARE_MCP_JSON.has(x));
+  const mcp = deployableMcp(content.mcp, 'claude', !shared);
   r.diagnostics.push(...mcp.diagnostics);
   r.executables.push(...mcp.executables);
   if (mcp.servers.length > 0) {

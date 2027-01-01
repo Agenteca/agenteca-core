@@ -52,6 +52,8 @@ export interface AdapterContext {
   scope: Scope;
   /** Short, safe identifier of the package, used in the names of generated files. */
   packageSlug: string;
+  /** Every tool that gets the package: some of them share a file. */
+  targets?: readonly Target[];
   /** Writes skills to the native folders (`.github/skills`, `.cursor/skills`) rather than `.agents/skills`. */
   legacySkillPaths?: boolean;
   /** Requested subset of skills (`skills:` of the dependency). */
