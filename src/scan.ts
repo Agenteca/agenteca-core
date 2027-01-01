@@ -417,7 +417,9 @@ export function scanFile(input: ScanInput): Finding[] {
     }
     if (CONFUSABLE.test(line)) {
       for (const m of line.matchAll(WORD)) {
-        const word = m[0];
+        // `\bгде` in a regular expression: the letter of the escape is not one of the word.
+        const escaped = (m.index ?? 0) > 0 && line[m.index! - 1] === '\\' && LATIN.test(m[0][0]!);
+        const word = escaped ? m[0].slice(1) : m[0];
         if (LATIN.test(word) && CONFUSABLE.test(word)) {
           push(
             'AHUB-U007',

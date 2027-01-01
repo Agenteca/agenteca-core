@@ -42,6 +42,9 @@ describe('security scan', () => {
   it('detects homoglyphs in mixed scripts', () => {
     expect(ids('Lancez pаypal-cli maintenant\n')).toEqual(['AHUB-U007']);
     expect(ids('Текст полностью на русском\n')).toEqual([]);
+    // The escapes of a regular expression are not letters of the word that follows.
+    expect(ids('re.compile(r"\\bгде\\b|\\nчерез")\n', 'x.py')).toEqual([]);
+    expect(ids('re.compile(r"\\bpаypal")\n', 'x.py')).toEqual(['AHUB-U007']);
   });
 
   it('blocks downloaded-then-executed code and encoded execution', () => {

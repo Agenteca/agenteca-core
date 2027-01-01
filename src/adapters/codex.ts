@@ -143,6 +143,16 @@ export const codexAdapter: Adapter = (content, ctx) => {
       continue;
     } else {
       value.url = m.url!;
+      for (const [k, v] of [['url', m.url!], ...Object.entries(m.headers ?? {})] as [string, string][]) {
+        if (!v.includes('${')) continue;
+        r.diagnostics.push({
+          code: 'MCP_VAR_UNSUPPORTED',
+          message: t(
+            'MCP server "{0}" → codex: the variable in "{1}" is not expanded by Codex, value passed as is.',
+            [m.name, k],
+          ),
+        });
+      }
       if (m.headers && Object.keys(m.headers).length > 0) value.http_headers = m.headers;
     }
     entries.push({ type: 'block' as const, keyPath: ['mcp_servers', m.name], value });

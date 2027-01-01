@@ -499,6 +499,51 @@ function mcpFromPluginConfig(json: unknown, diagnostics: Diagnostic[]): McpDepen
   return out;
 }
 
+/** Set by the tools themselves or by the system: nobody has to give them. */
+const KNOWN_VARIABLE = /PLUGIN|^(?:HOME|PATH|PWD|USER|TMPDIR)$/;
+
+/**
+ * The values that only the user has, such as the address of their own server. A plugin of Claude Code
+ * asks for them (`userConfig`), and only there is `${user_config.key}` replaced: everywhere else it
+ * becomes an environment variable. In both cases, the user is told what to set.
+ */
+function valuesToGive(mcp: McpDependency[], userConfig: unknown, diagnostics: Diagnostic[]): McpDependency[] {
+  const asked = (userConfig ?? {}) as Record<string, { title?: unknown } | undefined>;
+  return mcp.map((m) => {
+    const titles = new Map<string, string | undefined>();
+    const named = (value: string): string => {
+      const out = value.replace(/\$\{user_config\.([A-Za-z0-9_-]+)\}/g, (_, key: string) => {
+        const variable = key.replace(/-/g, '_').toUpperCase();
+        const title = asked[key]?.title;
+        titles.set(variable, typeof title === 'string' ? title.slice(0, 120) : undefined);
+        return `\${${variable}}`;
+      });
+      for (const [, variable] of out.matchAll(/\$\{(?:env:)?([A-Z][A-Z0-9_]*)\}/g))
+        if (!KNOWN_VARIABLE.test(variable!) && !titles.has(variable!)) titles.set(variable!, undefined);
+      return out;
+    };
+    const each = (map: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(Object.entries(map).map(([k, v]) => [k, named(v)]));
+    const dep: McpDependency = {
+      ...m,
+      ...(m.command === undefined ? {} : { command: named(m.command) }),
+      ...(m.args ? { args: m.args.map(named) } : {}),
+      ...(m.env ? { env: each(m.env) } : {}),
+      ...(m.url === undefined ? {} : { url: named(m.url) }),
+      ...(m.headers ? { headers: each(m.headers) } : {}),
+    };
+    if (titles.size > 0)
+      diagnostics.push({
+        code: 'MCP_VALUE_NEEDED_NOTICE',
+        message: t(
+          'The online service "{0}" needs what only you have: {1}. Set it as an environment variable of your computer, then restart your assistant.',
+          [m.name, [...titles].map(([v, title]) => (title ? `${v} (${title})` : v)).join(', ')],
+        ),
+      });
+    return dep;
+  });
+}
+
 async function readJson(file: string): Promise<unknown | undefined> {
   if (!(await isFile(file))) return undefined;
   try {
@@ -652,7 +697,11 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
   content.prompts = dedupeByName(content.prompts, t('command'), diagnostics);
   content.instructions = dedupeByName(content.instructions, t('instruction'), diagnostics);
   content.workflows = dedupeByName(content.workflows, t('workflow'), diagnostics);
-  content.mcp = dedupeByName(content.mcp, t('MCP server'), diagnostics);
+  content.mcp = valuesToGive(
+    dedupeByName(content.mcp, t('MCP server'), diagnostics),
+    pluginJson?.userConfig,
+    diagnostics,
+  );
 
   // Source files kept, for the security scan and the preview before installation.
   const seen = new Set<string>();

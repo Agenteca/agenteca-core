@@ -274,6 +274,55 @@ describe('license of a skill', () => {
   });
 });
 
+describe('MCP server with a value in its address', () => {
+  const plugin = (url: string, more = {}) =>
+    gitRepo({
+      '.claude-plugin/plugin.json': JSON.stringify({ name: 'plug', ...more }),
+      '.mcp.json': JSON.stringify({ mcpServers: { plug: { type: 'http', url } } }),
+    });
+  const all = ['claude', 'codex', 'copilot', 'cursor', 'gemini', 'kimi', 'opencode', 'trae'] as const;
+  const configs = ['.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json', '.gemini/settings.json'];
+  configs.push('.kimi-code/mcp.json', 'opencode.json', '.trae/mcp.json');
+
+  it('gives its default to the tools that would take it letter for letter', async () => {
+    const repo = await plugin('${PLUG_URL:-https://plug.test/mcp}');
+    const ctx = await testContext({ 'github.com/acme/plug': repo.dir });
+    const { diagnostics } = await install(ctx, { add: [dep('acme/plug')], targets: [...all], initName: 'p' });
+    const read = (rel: string) => readFile(path.join(ctx.root, rel), 'utf8');
+    expect(JSON.parse(await read('.mcp.json')).mcpServers.plug.url).toBe(
+      '${PLUG_URL:-https://plug.test/mcp}',
+    );
+    for (const rel of configs) {
+      expect([rel, (await read(rel)).includes('https://plug.test/mcp')]).toEqual([rel, true]);
+      expect([rel, (await read(rel)).includes('${')]).toEqual([rel, false]);
+    }
+    expect(diagnostics.filter((d) => d.code.startsWith('MCP_VA'))).toEqual([]);
+  });
+
+  it('turns what Claude Code asks for a plugin into an environment variable, and says what to set', async () => {
+    const repo = await plugin('${user_config.plug-url}/mcp', {
+      userConfig: { 'plug-url': { title: 'Address of your Plug' } },
+    });
+    const ctx = await testContext({ 'github.com/acme/plug': repo.dir });
+    const { diagnostics } = await install(ctx, {
+      add: [dep('acme/plug')],
+      targets: ['claude', 'codex', 'cursor'],
+      initName: 'p',
+    });
+    const url = async (rel: string) =>
+      JSON.parse(await readFile(path.join(ctx.root, rel), 'utf8')).mcpServers.plug.url;
+    expect([await url('.mcp.json'), await url('.cursor/mcp.json')]).toEqual([
+      '${PLUG_URL}/mcp',
+      '${env:PLUG_URL}/mcp',
+    ]);
+    const said = diagnostics.filter((d) => d.code === 'MCP_VALUE_NEEDED_NOTICE').map((d) => d.message);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('PLUG_URL (Address of your Plug)');
+    // Codex reads no variable in an address.
+    expect(diagnostics.map((d) => d.code)).toContain('MCP_VAR_UNSUPPORTED');
+  });
+});
+
 describe('MCP server without an address', () => {
   it('is not installed, and said', async () => {
     const repo = await gitRepo({

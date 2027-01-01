@@ -69,7 +69,8 @@ describe('package reading', () => {
     expect(c.instructions.map((i) => i.name)).toEqual(['style']);
     expect(Object.keys(c.hooks[0]!.events)).toEqual(['PreToolUse', 'Stop']);
     expect(c.mcp.map((m) => m.name)).toEqual(['demo-server']);
-    expect(c.diagnostics).toEqual([]);
+    // Its token is in an environment variable: whoever installs it is told.
+    expect(c.diagnostics.map((d) => d.code)).toEqual(['MCP_VALUE_NEEDED_NOTICE']);
   });
 
   it('reads a lone SKILL.md repository, a collection of skills and a Claude plugin', async () => {

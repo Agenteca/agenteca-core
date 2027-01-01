@@ -5,6 +5,19 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.17.1] - 2027-01-01
+
+### Added
+
+- Says which values an MCP server needs that only the user has, such as the address of their own server, and that they go in an environment variable (`MCP_VALUE_NEEDED_NOTICE`). What a Claude Code plugin asks for itself (`userConfig`) becomes such a variable: `${user_config.…}` is replaced nowhere else than in that plugin system.
+
+### Fixed
+
+- `${VARIABLE:-value}` in an MCP server is understood by Claude Code only: the other assistants took it letter for letter as the address of the server, which never answered. They now get the value that the author gives by default.
+- Codex reads no variable in the address nor in the headers of a server: this is now said.
+- The security check no longer takes the `b` of `\bслово`, in a regular expression, for a letter of the word.
+- A company site that answers 401 to the list of withdrawn packages has none to give: no warning.
+
 ## [0.17.0] - 2027-01-01
 
 ### Added

@@ -349,6 +349,24 @@ export function convertVarMap(
 }
 
 /** Deployable MCP servers: only self-defined servers are, in v0.1. */
+/**
+ * `${VAR:-value}` is understood by Claude Code. The other tools would take it letter for letter as the
+ * address of the server: they get the value that the author gives by default.
+ */
+function withDefaults(m: McpDependency): McpDependency {
+  const plain = (v: string): string => v.replace(/\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}/g, '$1');
+  const each = (map: Record<string, string>): Record<string, string> =>
+    Object.fromEntries(Object.entries(map).map(([k, v]) => [k, plain(v)]));
+  return {
+    ...m,
+    ...(m.command === undefined ? {} : { command: plain(m.command) }),
+    ...(m.args ? { args: m.args.map(plain) } : {}),
+    ...(m.env ? { env: each(m.env) } : {}),
+    ...(m.url === undefined ? {} : { url: plain(m.url) }),
+    ...(m.headers ? { headers: each(m.headers) } : {}),
+  };
+}
+
 export function deployableMcp(
   mcp: McpDependency[],
   target: Target,
@@ -356,7 +374,8 @@ export function deployableMcp(
   const servers: McpDependency[] = [];
   const diagnostics: Diagnostic[] = [];
   const executables: ExecutableNotice[] = [];
-  for (const m of mcp) {
+  for (const declared of mcp) {
+    const m = target === 'claude' ? declared : withDefaults(declared);
     if (m.registry !== false) {
       diagnostics.push({
         code: 'MCP_REGISTRY_UNSUPPORTED',

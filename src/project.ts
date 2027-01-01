@@ -783,7 +783,12 @@ export async function prepareInstall(
         report,
         remarks: pkg.content.diagnostics
           // A service that is left out anyway: that its address is missing changes nothing.
-          .filter((d) => !(unconnected.has(pkg.identity) && d.code === 'MCP_ADDRESS_MISSING'))
+          .filter(
+            (d) =>
+              !(
+                unconnected.has(pkg.identity) && /^MCP_(?:ADDRESS_MISSING|VALUE_NEEDED_NOTICE)$/.test(d.code)
+              ),
+          )
           .map((d) => ({ ...d, message: t('{0}: {1}', [pkg.content.name, d.message]) })),
         settled: change === 'unchanged' && pkgTargets.every((x) => prevTargets.includes(x)),
         build: async (names) => (work.built = await build(names)).files,
