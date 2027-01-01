@@ -58,6 +58,8 @@ export interface ResolveOptions {
   spaces?: SpaceClient;
   /** The files of an extension of a private space are only looked at. */
   lookOnly?: boolean;
+  /** `false`: a package that is only looked at goes without the hash of the rest of its repository. */
+  wholeTree?: boolean;
   /** What the private spaces of the person let them install from elsewhere. */
   limits?: SpaceLimit[];
   /** Identities that the command names: refused rather than left as they are. */
@@ -523,8 +525,9 @@ async function resolveGit(
 
   pkg.packageSha256 = envelope(await treeSha256(copy.gitDir, pkg.commit!, ref.virtualPath));
   if (!ref.virtualPath) pkg.treeSha256 = pkg.packageSha256;
-  else if (recordedTree || (copy.complete && opts.transitive === false))
-    pkg.treeSha256 = envelope(await treeSha256(copy.gitDir, pkg.commit!));
+  else if (recordedTree) pkg.treeSha256 = envelope(await treeSha256(copy.gitDir, pkg.commit!));
+  else if (copy.complete && opts.transitive === false && opts.wholeTree !== false)
+    pkg.treeSha256 = envelope(await wholeTree(copy.gitDir, pkg.commit!));
   for (const [expected, actual] of [
     [recordedPackage, pkg.packageSha256],
     [recordedTree, pkg.treeSha256],
@@ -551,6 +554,22 @@ async function resolveGit(
   pkg.content = read.content;
   return pkg as ResolvedPackage;
 }
+
+/**
+ * Hash of a whole commit, for someone who only looks. A commit never changes: a repository of dozens of
+ * packages is read once, not once for each of them. Nothing is checked against this copy of the answer.
+ */
+async function wholeTree(gitDir: string, commit: string): Promise<string> {
+  const key = `${gitDir}\0${commit}`;
+  let hash = wholeTrees.get(key);
+  if (hash === undefined) {
+    hash = await treeSha256(gitDir, commit);
+    if (wholeTrees.size >= 1000) wholeTrees.delete(wholeTrees.keys().next().value!);
+    wholeTrees.set(key, hash);
+  }
+  return hash;
+}
+const wholeTrees = new Map<string, string>();
 
 const notFrozen = (identity: string): AhubError =>
   new AhubError(

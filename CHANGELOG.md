@@ -5,7 +5,14 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
-## [Unreleased]
+### Added
+
+- `inspectPackage` takes `wholeTree: false`, to read a package that is a folder of a large repository
+  without the hash of the rest of it.
+
+### Changed
+
+- `inspectPackage` reads a whole repository for its hash once per commit, not once for each of its packages.
 
 ## [0.17.2] - 2027-01-01
 

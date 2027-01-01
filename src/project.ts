@@ -1231,11 +1231,14 @@ export interface PackageInspection {
   diagnostics: Diagnostic[];
 }
 
-/** Resolves and reads a package without installing anything: content visible before installation. */
+/**
+ * Resolves and reads a package without installing anything: content visible before installation.
+ * `wholeTree: false` leaves out the hash of the rest of its repository, which takes reading all of it.
+ */
 export async function inspectPackage(
   ctx: ProjectContext,
   dep: string,
-  opts: { includeText?: boolean } = {},
+  opts: { includeText?: boolean; wholeTree?: boolean } = {},
 ): Promise<PackageInspection> {
   const ref = parseDepString(dep);
   await settleRepository(ref, ctx.git);
@@ -1250,6 +1253,7 @@ export async function inspectPackage(
       workDir,
       transitive: false,
       lookOnly: true,
+      ...(opts.wholeTree === false ? { wholeTree: false } : {}),
       ...(ctx.spaces ? { spaces: ctx.spaces } : {}),
     });
     const pkg = packages.find((p) => p.identity === depIdentity(ref)) ?? packages[0]!;
