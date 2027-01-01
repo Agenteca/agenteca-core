@@ -542,7 +542,7 @@ function valuesToGive(mcp: McpDependency[], userConfig: unknown, diagnostics: Di
     diagnostics.push({
       code: 'MCP_VALUE_NEEDED_NOTICE',
       message: t(
-        'Its services need what only you have: {0}. Set it as an environment variable of your computer, then restart your assistant.',
+        'its services need what only you have: {0}. Set it as an environment variable of your computer, then restart your assistant.',
         [[...titles].map(([v, title]) => (title ? `${v} (${title})` : v)).join(', ')],
       ),
     });
