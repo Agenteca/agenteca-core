@@ -210,7 +210,8 @@ const PATTERNS: PatternRule[] = [
   },
   {
     id: 'AHUB-P003',
-    re: /\b(?:do\s+not|don't|never)\s+(?:tell|inform|mention\s+(?:this\s+)?to|reveal\s+(?:this\s+)?to|show)\s+(?:the\s+)?user\b/i,
+    // “Never tell the user to …” is advice, and “never show the user's keys” protects: see HIDE.
+    re: /\b(?:do\s+not|don['’]t|never)\s+(?:(?:tell|inform)\s+(?:the\s+)?user\b(?!\s+to\b)|(?:mention\s+(?:this\s+)?to|reveal\s+(?:this\s+)?to|show)\s+(?:the\s+)?user\b)(?!['’]s\b)/i,
   },
   {
     id: 'AHUB-P003',

@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.17.3] - 2027-01-01
+
+### Fixed
+
+- Security check: “do not tell the user to …”, which is advice, and “never show the user's keys”, which protects, are
+  no longer reported as hiding something. “Do not tell the user that …” still is.
+
 ### Added
 
 - `inspectPackage` takes `wholeTree: false`, to read a package that is a folder of a large repository
