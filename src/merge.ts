@@ -166,6 +166,20 @@ export function jsonIsEffectivelyEmpty(text: string, ensured: MergedEntryRecord[
   return Object.keys(obj).every((k) => ensureKeys.has(k));
 }
 
+/** True if the file still has this entry as it was written. */
+export function holdsEntry(existing: string, format: 'json' | 'toml', entry: MergedEntryRecord): boolean {
+  let doc: unknown;
+  try {
+    doc = format === 'json' ? parseJson(existing).value : parseToml(existing);
+  } catch {
+    return false;
+  }
+  const current = getIn(doc, entry.keyPath);
+  return entry.type === 'append'
+    ? Array.isArray(current) && current.some((item) => deepEqual(item, entry.value))
+    : deepEqual(current, entry.value);
+}
+
 /**
  * True if merging these entries would write at least one of them: absent from the file, or there as
  * `recorded` by an earlier installation and different since. A key the user set to something else is

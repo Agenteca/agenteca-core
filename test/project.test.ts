@@ -257,6 +257,45 @@ describe('cycle de vie complet', () => {
     expect(existsSync(agent)).toBe(true);
   });
 
+  it('leaves what was edited in a package alone when another one is added, updated or removed', async () => {
+    const skill = (name: string, body: string) => ({
+      [`${name}/SKILL.md`]: `---\nname: ${name}\ndescription: ${name}.\n---\n${body}\n`,
+    });
+    const repo = await gitRepo({
+      ...skill('mine', 'One.'),
+      ...skill('other', 'One.'),
+      ...skill('third', 'One.'),
+    });
+    const ctx = await testContext({ 'github.com/acme/mono': repo.dir });
+    const at = (name: string) => path.join(ctx.root, `.claude/skills/${name}/SKILL.md`);
+    await install(ctx, {
+      add: [dep('acme/mono/mine'), dep('acme/mono/other')],
+      targets: ['claude'],
+      initName: 'p',
+    });
+    await writeFile(at('mine'), 'my own words\n');
+
+    await install(ctx, { add: [dep('acme/mono/third')] });
+    expect(existsSync(at('third'))).toBe(true);
+    await commit(repo.dir, skill('other', 'Two.'));
+    await install(ctx, { update: ['other'] });
+    expect(await readFile(at('other'), 'utf8')).toContain('Two.');
+    await install(ctx, { remove: ['other'] });
+    expect(existsSync(at('other'))).toBe(false);
+    await install(ctx, { update: 'all' });
+    expect(await readFile(at('mine'), 'utf8')).toBe('my own words\n');
+
+    // It is still known to be edited: what is about it asks first.
+    for (const request of [{}, { add: [dep('acme/mono/mine')] }, { remove: ['mine'] }]) {
+      const prepared = await prepareInstall(ctx, request);
+      expect(prepared.plan.conflicts.map((c) => c.path)).toEqual(['.claude/skills/mine/SKILL.md']);
+      await expect(applyInstall(prepared)).rejects.toMatchObject({ code: 'FILE_MODIFIED' });
+    }
+    // And a new version of it too.
+    await commit(repo.dir, skill('mine', 'Two.'));
+    expect((await prepareInstall(ctx, { update: 'all' })).plan.conflicts).toHaveLength(1);
+  });
+
   it('refuses an existing unmanaged file, and adopts it if it is identical', async () => {
     const repo = await gitRepo(demoPackage('1.0.0'), 'v1.0.0');
     const ctx = await testContext({ [ID]: repo.dir });

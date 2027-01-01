@@ -81,6 +81,7 @@
   "Some names were already taken, so others are used: {0}.": "कुछ नाम पहले से इस्तेमाल में थे, इसलिए दूसरे नाम रखे गए: {0}।",
   "Starts a program from the internet without checking it (curl … | sh).": "इंटरनेट से आया प्रोग्राम बिना जाँचे शुरू करता है (curl … | sh)।",
   "Text that you cannot see but that the assistant reads (Unicode \"Tags\" block).": "ऐसा टेक्स्ट जो आपको नहीं दिखता, पर सहायक पढ़ता है (Unicode \"Tags\" ब्लॉक)।",
+  "The catalog \"{0}\" did not answer: the packages it withdrew could not be checked.": "कैटलॉग “{0}” ने जवाब नहीं दिया: यह पता नहीं चल सका कि उसने इनमें से कोई पैकेज हटाया है या नहीं।",
   "The instructions show how to install a program from the internet (curl … | sh). If your assistant suggests it, accept only if you know this site. Excerpt: \"{0}\"": "निर्देशों में इंटरनेट से प्रोग्राम इंस्टॉल करने का तरीका है (curl … | sh)। अगर आपका सहायक इसका सुझाव दे, तो तभी मानें जब आप इस साइट को जानते हों। अंश: \"{0}\"",
   "The word \"{0}\" mixes letters of several alphabets that look the same: it may imitate another word.": "शब्द \"{0}\" में अलग-अलग लिपियों के एक जैसे दिखने वाले अक्षर मिले हैं: यह किसी और शब्द की नकल हो सकता है।",
   "This is how a booby-trapped extension is written: do not install it.": "जाल बिछाने वाला एक्सटेंशन ऐसे ही लिखा जाता है: इसे इंस्टॉल न करें।",

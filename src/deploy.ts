@@ -127,11 +127,14 @@ function describeEntry(e: MergedEntryRecord): string {
  * Computes what will be written, updated or removed, without touching the disk.
  * Central rule: a file edited by hand, or present without being managed
  * by ahub, is never overwritten or deleted without explicit agreement.
+ * `spared`: packages that the command does not ask to put back. A file of theirs that was edited by hand
+ * stays as it is, without a question, as long as nothing new has to be written there.
  */
 export async function prepareDeploy(
   root: string,
   packages: PackageOps[],
   prior: PriorPackageState[],
+  spared: ReadonlySet<string> = new Set(),
 ): Promise<PreparedDeploy> {
   const plan: DeployPlan = { root, files: [], removals: [], merges: [], conflicts: [] };
   const contents = new Map<string, { bytes: Buffer; executable: boolean }>();
@@ -186,7 +189,7 @@ export async function prepareDeploy(
       } else if (onDisk !== undefined) {
         const current = fileHash(onDisk);
         const recorded = priorHashes.get(op.path);
-        if (current === hash) file.action = 'unchanged';
+        if (current === hash || (recorded === hash && spared.has(pkg.identity))) file.action = 'unchanged';
         else if (recorded !== undefined && current === recorded) file.action = 'update';
         else {
           file.action = 'conflict';

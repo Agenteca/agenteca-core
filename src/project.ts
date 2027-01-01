@@ -72,7 +72,7 @@ import {
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.16.0';
+export const AHUB_VERSION = '0.17.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -822,13 +822,20 @@ export async function prepareInstall(
       });
 
     const findings = await scanFilesInTurns(scanInputs);
-    const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock)).catch((e: unknown) => {
-      // Two packages in each other's way: the one that was already there is not at fault.
-      const known = failedInstall(e);
-      const both = new Set((known.identities ?? []).map(askedFor));
-      if (both.size > 0) known.identities = [...both].filter((id) => changing.has(id));
-      throw e;
-    });
+    // A plain `install` puts everything back, `add` the packages it names. Otherwise, what was edited by
+    // hand stays as it is where nothing new has to be written.
+    const replay = !req.add?.length && !req.remove?.length && !req.update?.length && gifts.size === 0;
+    const wanted = new Set([...(req.add ?? []).map(depIdentity), ...gifts.keys()]);
+    const spared = new Set(replay ? [] : reports.map((r) => r.identity).filter((id) => !wanted.has(id)));
+    const prepared = await prepareDeploy(ctx.root, ops, priorStates(previousLock), spared).catch(
+      (e: unknown) => {
+        // Two packages in each other's way: the one that was already there is not at fault.
+        const known = failedInstall(e);
+        const both = new Set((known.identities ?? []).map(askedFor));
+        if (both.size > 0) known.identities = [...both].filter((id) => changing.has(id));
+        throw e;
+      },
+    );
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
     const namedIds = new Set([...refresh, ...gifts.keys()]);

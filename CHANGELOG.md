@@ -5,6 +5,18 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+### Added
+
+- `auditInstalled()`: looks again at what is installed. It reads the files as they are now with the security rules of this version, each text once whatever the number of assistants, and the hooks and MCP servers of the shared settings; it names the files changed or missing since the installation.
+- `loadWithdrawn()`: the packages that an Agenteca catalog withdrew for the safety of those who have them (`GET /api/v1/withdrawn`). The list is the same for everybody and is compared on the computer: the catalog does not learn what is installed.
+- `holdsEntry()`: whether a settings file still has an entry as it was written.
+
+### Fixed
+
+- Adding, updating or removing one package no longer stops on a file that you edited by hand in another one: that file stays as you left it. Until now, `ahub remove pdf` was refused because of a change in `docx`. A new version that would overwrite your change still asks first, and so does a plain `ahub install`.
+
 ## [0.16.0] - 2027-01-01
 
 ### Added

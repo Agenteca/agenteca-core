@@ -81,6 +81,7 @@
   "Some names were already taken, so others are used: {0}.": "部分名称已被占用，因此改用其他名称：{0}。",
   "Starts a program from the internet without checking it (curl … | sh).": "未经检查就启动来自互联网的程序（curl … | sh）。",
   "Text that you cannot see but that the assistant reads (Unicode \"Tags\" block).": "你看不见、但助手能读到的文字（Unicode“Tags”区块）。",
+  "The catalog \"{0}\" did not answer: the packages it withdrew could not be checked.": "目录“{0}”没有响应：无法确认其中是否有已被它下架的包。",
   "The instructions show how to install a program from the internet (curl … | sh). If your assistant suggests it, accept only if you know this site. Excerpt: \"{0}\"": "说明中介绍了如何安装来自互联网的程序（curl … | sh）。如果助手向你建议，只有在你了解该网站时才接受。摘录：“{0}”",
   "The word \"{0}\" mixes letters of several alphabets that look the same: it may imitate another word.": "单词“{0}”混用了不同字母表中外形相似的字母：它可能在模仿另一个单词。",
   "This is how a booby-trapped extension is written: do not install it.": "恶意扩展就是这样编写的：请不要安装。",
