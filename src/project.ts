@@ -72,7 +72,7 @@ import {
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.17.0';
+export const AHUB_VERSION = '0.17.1';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
