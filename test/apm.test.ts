@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   applyInstall,
@@ -332,6 +333,62 @@ describe('MCP server with a value in its address', () => {
     expect(said[0]).toContain('PLUG_URL (Address of your Plug)');
     // Codex reads no variable in an address.
     expect(diagnostics.map((d) => d.code)).toContain('MCP_VAR_UNSUPPORTED');
+  });
+});
+
+describe('MCP server with a key', () => {
+  it('is written as Codex reads it, and what has a default is not asked for', async () => {
+    const http = (headers: Record<string, string>) => ({ type: 'http', url: 'https://a.test/mcp', headers });
+    const repo = await gitRepo({
+      '.claude-plugin/plugin.json': JSON.stringify({
+        name: 'plug',
+        userConfig: {
+          key: { title: 'Plug key', required: true },
+          password: { title: 'Password', default: '' },
+          share: { title: 'Share the usage?', default: false },
+        },
+      }),
+      '.mcp.json': JSON.stringify({
+        mcpServers: {
+          one: http({ Authorization: 'Bearer ${user_config.key}', 'X-Team': 'blue' }),
+          two: http({ 'X-Api-Key': '${env:TWO_KEY}', 'x-cluster': '${CLUSTER:-}' }),
+          local: {
+            command: 'plug',
+            env: {
+              DB_PASSWORD: '${user_config.password}',
+              SHARE: '${user_config.share}',
+              PORT: '${PORT:-80}',
+            },
+          },
+        },
+      }),
+    });
+    const ctx = await testContext({ 'github.com/acme/plug': repo.dir });
+    const { diagnostics } = await install(ctx, {
+      add: [dep('acme/plug')],
+      targets: ['claude', 'codex', 'cursor'],
+      initName: 'p',
+    });
+    const read = (rel: string) => readFile(path.join(ctx.root, rel), 'utf8');
+    const codex = parseToml(await read('.codex/config.toml')).mcp_servers;
+    expect(codex).toEqual({
+      one: { url: 'https://a.test/mcp', bearer_token_env_var: 'KEY', http_headers: { 'X-Team': 'blue' } },
+      two: { url: 'https://a.test/mcp', env_http_headers: { 'X-Api-Key': 'TWO_KEY' } },
+      local: { command: 'plug', args: [], env: { SHARE: 'false', PORT: '80' }, env_vars: ['DB_PASSWORD'] },
+    });
+    const claude = JSON.parse(await read('.mcp.json')).mcpServers;
+    expect(claude.local.env).toEqual({
+      DB_PASSWORD: '${DB_PASSWORD:-}',
+      SHARE: '${SHARE:-false}',
+      PORT: '${PORT:-80}',
+    });
+    const cursor = JSON.parse(await read('.cursor/mcp.json')).mcpServers;
+    expect(cursor.two.headers).toEqual({ 'X-Api-Key': '${env:TWO_KEY}' });
+    expect(cursor.local.env).toEqual({ SHARE: 'false', PORT: '80' });
+    // Said once for the whole package, without what has a default.
+    expect(diagnostics.filter((d) => /^MCP_VA/.test(d.code)).map((d) => d.message)).toEqual([
+      expect.stringContaining('what only you have: KEY (Plug key), TWO_KEY. Set it'),
+    ]);
   });
 });
 

@@ -505,16 +505,20 @@ const KNOWN_VARIABLE = /PLUGIN|^(?:HOME|PATH|PWD|USER|TMPDIR)$/;
 /**
  * The values that only the user has, such as the address of their own server. A plugin of Claude Code
  * asks for them (`userConfig`), and only there is `${user_config.key}` replaced: everywhere else it
- * becomes an environment variable. In both cases, the user is told what to set.
+ * becomes an environment variable, with the default that the author gives. Whoever installs the plugin
+ * is told what to set.
  */
 function valuesToGive(mcp: McpDependency[], userConfig: unknown, diagnostics: Diagnostic[]): McpDependency[] {
-  const asked = (userConfig ?? {}) as Record<string, { title?: unknown } | undefined>;
-  return mcp.map((m) => {
-    const titles = new Map<string, string | undefined>();
-    const named = (value: string): string => {
-      const out = value.replace(/\$\{user_config\.([A-Za-z0-9_-]+)\}/g, (_, key: string) => {
-        const variable = key.replace(/-/g, '_').toUpperCase();
-        const title = asked[key]?.title;
+  const asked = (userConfig ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const titles = new Map<string, string | undefined>();
+  const services = mcp.map((m) => {
+    /** `own`: the variable that the server itself reads, which is the best name for the one to set. */
+    const named = (value: string, own?: string): string => {
+      const out = value.replace(/\$\{user_config\.([A-Za-z0-9_-]+)\}/g, (whole, key: string) => {
+        const variable = own && whole === value ? own : key.replace(/-/g, '_').toUpperCase();
+        const { title, required, default: given } = asked[key] ?? {};
+        if (required !== true && /^(?:string|number|boolean)$/.test(typeof given))
+          return `\${${variable}:-${String(given).replace(/\}/g, '')}}`;
         titles.set(variable, typeof title === 'string' ? title.slice(0, 120) : undefined);
         return `\${${variable}}`;
       });
@@ -522,26 +526,27 @@ function valuesToGive(mcp: McpDependency[], userConfig: unknown, diagnostics: Di
         if (!KNOWN_VARIABLE.test(variable!) && !titles.has(variable!)) titles.set(variable!, undefined);
       return out;
     };
-    const each = (map: Record<string, string>): Record<string, string> =>
-      Object.fromEntries(Object.entries(map).map(([k, v]) => [k, named(v)]));
     const dep: McpDependency = {
       ...m,
       ...(m.command === undefined ? {} : { command: named(m.command) }),
-      ...(m.args ? { args: m.args.map(named) } : {}),
-      ...(m.env ? { env: each(m.env) } : {}),
+      ...(m.args ? { args: m.args.map((a) => named(a)) } : {}),
+      ...(m.env ? { env: Object.fromEntries(Object.entries(m.env).map(([k, v]) => [k, named(v, k)])) } : {}),
       ...(m.url === undefined ? {} : { url: named(m.url) }),
-      ...(m.headers ? { headers: each(m.headers) } : {}),
+      ...(m.headers
+        ? { headers: Object.fromEntries(Object.entries(m.headers).map(([k, v]) => [k, named(v)])) }
+        : {}),
     };
-    if (titles.size > 0)
-      diagnostics.push({
-        code: 'MCP_VALUE_NEEDED_NOTICE',
-        message: t(
-          'The online service "{0}" needs what only you have: {1}. Set it as an environment variable of your computer, then restart your assistant.',
-          [m.name, [...titles].map(([v, title]) => (title ? `${v} (${title})` : v)).join(', ')],
-        ),
-      });
     return dep;
   });
+  if (titles.size > 0)
+    diagnostics.push({
+      code: 'MCP_VALUE_NEEDED_NOTICE',
+      message: t(
+        'Its services need what only you have: {0}. Set it as an environment variable of your computer, then restart your assistant.',
+        [[...titles].map(([v, title]) => (title ? `${v} (${title})` : v)).join(', ')],
+      ),
+    });
+  return services;
 }
 
 async function readJson(file: string): Promise<unknown | undefined> {

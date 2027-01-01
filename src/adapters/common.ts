@@ -355,8 +355,13 @@ export function convertVarMap(
  */
 function withDefaults(m: McpDependency): McpDependency {
   const plain = (v: string): string => v.replace(/\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}/g, '$1');
+  // Empty by default: left out, rather than sent empty.
   const each = (map: Record<string, string>): Record<string, string> =>
-    Object.fromEntries(Object.entries(map).map(([k, v]) => [k, plain(v)]));
+    Object.fromEntries(
+      Object.entries(map)
+        .map(([k, v]) => [k, plain(v)] as const)
+        .filter(([k, v]) => v !== '' || map[k] === ''),
+    );
   return {
     ...m,
     ...(m.command === undefined ? {} : { command: plain(m.command) }),

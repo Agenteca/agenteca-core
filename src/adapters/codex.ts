@@ -131,6 +131,10 @@ export const codexAdapter: Adapter = (content, ctx) => {
           env[k] = v;
         }
       }
+      // Codex hides its own variables from a server, unless they are named.
+      const declared = content.mcp.find((x) => x.name === m.name)?.env ?? {};
+      for (const [k, v] of Object.entries(declared))
+        if (!(k in (m.env ?? {})) && v.replace('${env:', '${') === `\${${k}:-}`) envVars.push(k);
       if (Object.keys(env).length > 0) value.env = env;
       if (envVars.length > 0) value.env_vars = envVars;
     } else if (m.transport === 'sse') {
@@ -143,8 +147,7 @@ export const codexAdapter: Adapter = (content, ctx) => {
       continue;
     } else {
       value.url = m.url!;
-      for (const [k, v] of [['url', m.url!], ...Object.entries(m.headers ?? {})] as [string, string][]) {
-        if (!v.includes('${')) continue;
+      const unread = (k: string): void => {
         r.diagnostics.push({
           code: 'MCP_VAR_UNSUPPORTED',
           message: t(
@@ -152,8 +155,22 @@ export const codexAdapter: Adapter = (content, ctx) => {
             [m.name, k],
           ),
         });
+      };
+      if (m.url!.includes('${')) unread('url');
+      // Codex has its own settings for a header that is in an environment variable.
+      const headers: Record<string, string> = {};
+      const fromEnv: Record<string, string> = {};
+      for (const [k, v] of Object.entries(m.headers ?? {})) {
+        const [, bearer, name] = /^(Bearer )?\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v) ?? [];
+        if (name && bearer && k.toLowerCase() === 'authorization') value.bearer_token_env_var = name;
+        else if (name && !bearer) fromEnv[k] = name;
+        else {
+          if (v.includes('${')) unread(k);
+          headers[k] = v;
+        }
       }
-      if (m.headers && Object.keys(m.headers).length > 0) value.http_headers = m.headers;
+      if (Object.keys(headers).length > 0) value.http_headers = headers;
+      if (Object.keys(fromEnv).length > 0) value.env_http_headers = fromEnv;
     }
     entries.push({ type: 'block' as const, keyPath: ['mcp_servers', m.name], value });
   }
