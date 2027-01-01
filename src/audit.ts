@@ -113,6 +113,40 @@ async function readInstalled(root: string, rel: string): Promise<Buffer | 'repla
   }
 }
 
+/**
+ * The agents of Codex and the commands of Gemini CLI are written in TOML, each text on a single line. The
+ * rules that look at what is close to what need its lines: they are given back, each with its place in the file.
+ */
+function unfold(toml: string): { text: string; places: Array<{ line: number; column: number }> } {
+  const places = [{ line: 1, column: 1 }];
+  let line = 1;
+  let start = 0;
+  const text = toml.replace(/\\([n"\\t])|\n/g, (found, escaped: string | undefined, at: number) => {
+    if (escaped === undefined) {
+      line += 1;
+      start = at + 1;
+    } else if (escaped !== 'n') return escaped === 't' ? '\t' : escaped;
+    places.push({ line, column: at + found.length - start + 1 });
+    return '\n';
+  });
+  return { text, places };
+}
+
+/** What the security rules find in files of an assistant, whatever the way it writes its texts. */
+async function scanInstalled(inputs: ScanInput[]): Promise<Finding[]> {
+  const places = new Map<string, Array<{ line: number; column: number }>>();
+  const read = inputs.map((input) => {
+    if (!input.path.endsWith('.toml')) return input;
+    const unfolded = unfold(input.bytes.toString('utf8'));
+    places.set(input.path, unfolded.places);
+    return { ...input, bytes: Buffer.from(unfolded.text) };
+  });
+  return (await scanFilesInTurns(read)).map((f) => {
+    const place = places.get(f.path)?.[f.line - 1];
+    return place ? { ...f, line: place.line, column: place.column + f.column - 1 } : f;
+  });
+}
+
 /** The entry as a text to scan, and the line of the file where it starts. */
 function entryText(value: unknown, file: string): { text: string; line: number } {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
@@ -190,7 +224,7 @@ async function auditPackage(
     texts.add(text);
     inputs.push({ path: file, bytes });
   }
-  const findings = await scanFilesInTurns(inputs);
+  const findings = await scanInstalled(inputs);
   for (const record of entry['x-ahub']?.merged ?? []) {
     const merged = await auditMerged(root, record);
     if (merged.state === 'edited') edited.add(record.path);
