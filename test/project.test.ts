@@ -1,6 +1,6 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -681,6 +681,32 @@ describe('cycle de vie complet', () => {
     expect(prepared.plan.files).toEqual([]);
     expect(prepared.diagnostics.map((d) => d.code)).toContain('PACKAGE_NOTHING_TO_INSTALL');
     await discardInstall(prepared);
+  });
+
+  it('writes an assistant without an adapter in the manifest, and says what it misses', async () => {
+    const repo = await gitRepo({
+      'apm.yml':
+        'name: with-service\nversion: 1.0.0\ndependencies:\n  mcp:\n    - name: docs\n      registry: false\n      transport: http\n      url: https://example.com/mcp\n',
+      '.apm/skills/hello/SKILL.md': '---\nname: hello\ndescription: Hello.\n---\n',
+    });
+    const ctx = await testContext({ 'github.com/acme/with-service': repo.dir });
+    await mkdir(path.join(ctx.root, '.windsurf'), { recursive: true });
+    const prepared = await prepareInstall(ctx, { add: [dep('acme/with-service')], initName: 'p' });
+    expect(prepared.targets).toEqual(['agent-skills']);
+    expect(prepared.diagnostics.find((d) => d.code === 'PARTS_NOT_INSTALLED_NOTICE')?.message).toBe(
+      'with-service: the services it connects to (MCP servers) are not set up for your other assistant: add them in the settings of the assistant.',
+    );
+    await applyInstall(prepared);
+    expect(existsSync(path.join(ctx.root, '.agents/skills/hello/SKILL.md'))).toBe(true);
+
+    // Another assistant comes: the first one keeps what it has.
+    await mkdir(path.join(ctx.root, '.claude'));
+    await install(ctx, {});
+    const [kept] = listInstalled(await loadLock(ctx));
+    expect(kept!.targets).toEqual(['agent-skills']);
+    const manifest = await readFile(path.join(ctx.root, 'apm.yml'), 'utf8');
+    expect(parseYamlSafe(manifest, 'apm.yml')).toMatchObject({ targets: ['agent-skills'] });
+    expect(validateManifest(parseYamlSafe(manifest, 'apm.yml'))).toBe(true);
   });
 
   it('deploys a transitive package to the tools of the package that brought it in', async () => {

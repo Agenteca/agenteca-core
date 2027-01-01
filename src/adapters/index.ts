@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { Target } from '../manifest.js';
+import type { NamedTarget, Target } from '../manifest.js';
+import { agentSkillsAdapter } from './agent-skills.js';
 import { antigravityAdapter } from './antigravity.js';
 import { claudeAdapter } from './claude.js';
 import { codebuddyAdapter } from './codebuddy.js';
@@ -38,10 +39,11 @@ export const ADAPTERS: Record<Target, Adapter> = {
   trae: traeAdapter,
   zcode: zcodeAdapter,
   junie: junieAdapter,
+  'agent-skills': agentSkillsAdapter,
 };
 
 /** Detection signals of the targets (OpenAPM target matrix, spec §8.4). */
-const PROJECT_SIGNALS: Record<Target, string[]> = {
+const PROJECT_SIGNALS: Record<NamedTarget, string[]> = {
   claude: ['.claude', 'CLAUDE.md'],
   codex: ['.codex'],
   copilot: [
@@ -66,7 +68,7 @@ const PROJECT_SIGNALS: Record<Target, string[]> = {
   zcode: ['.zcode'],
 };
 
-const USER_SIGNALS: Record<Target, string[]> = {
+const USER_SIGNALS: Record<NamedTarget, string[]> = {
   claude: ['.claude'],
   codex: ['.codex'],
   copilot: ['.copilot'],
@@ -85,10 +87,49 @@ const USER_SIGNALS: Record<Target, string[]> = {
   zcode: ['.zcode'],
 };
 
+/**
+ * Folders of assistants that have no adapter and read `.agents/skills/`. They only count when no other
+ * assistant is recognized: many people have Warp or Zed next to the assistant they really use.
+ */
+const OTHER_SIGNALS: Record<Scope, string[]> = {
+  project: [
+    '.augment',
+    '.clinerules',
+    '.commandcode',
+    '.devin',
+    '.factory',
+    '.kilo',
+    '.kilocode',
+    '.kiro',
+    '.openhands',
+    '.pi',
+    '.roo',
+    '.warp',
+    '.windsurf',
+    '.zed',
+  ],
+  user: [
+    '.augment',
+    '.cline',
+    '.codeium/windsurf',
+    '.commandcode',
+    '.config/devin',
+    '.config/goose',
+    '.config/kilo',
+    '.config/zed',
+    '.factory',
+    '.kiro',
+    '.openhands',
+    '.pi',
+    '.roo',
+    '.warp',
+  ],
+};
+
 /** Detects the targets present in a project (or in the home folder). */
 export function detectTargets(root: string, scope: Scope): Target[] {
   const signals = scope === 'user' ? USER_SIGNALS : PROJECT_SIGNALS;
-  return (Object.keys(signals) as Target[]).filter((t) =>
-    signals[t].some((s) => existsSync(path.join(root, s))),
-  );
+  const present = (s: string): boolean => existsSync(path.join(root, s));
+  const named = (Object.keys(signals) as NamedTarget[]).filter((t) => signals[t].some(present));
+  return named.length === 0 && OTHER_SIGNALS[scope].some(present) ? ['agent-skills'] : named;
 }

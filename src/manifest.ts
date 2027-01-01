@@ -46,8 +46,13 @@ export const SUPPORTED_TARGETS = [
   'qwen',
   'trae',
   'zcode',
+  'agent-skills',
 ] as const;
 export type Target = (typeof SUPPORTED_TARGETS)[number];
+
+/** The targets that are one assistant each; `agent-skills` stands for all the others. */
+export type NamedTarget = Exclude<Target, 'agent-skills'>;
+export const NAMED_TARGETS = SUPPORTED_TARGETS.filter((x): x is NamedTarget => x !== 'agent-skills');
 
 /** Product names of the targets, for messages and interfaces. */
 export const TARGET_LABELS: Record<Target, string> = {
@@ -67,7 +72,33 @@ export const TARGET_LABELS: Record<Target, string> = {
   qwen: 'Qwen Code',
   trae: 'TRAE',
   zcode: 'ZCode',
+  'agent-skills': 'Other assistants',
 };
+
+/**
+ * Assistants without an adapter that read `.agents/skills/` in a project and in the home folder, by the
+ * name a person would type: their documentation, or their code, says so (1 January 2027).
+ */
+export const OTHER_ASSISTANTS: Record<string, string> = {
+  augment: 'Augment',
+  cline: 'Cline',
+  'command-code': 'Command Code',
+  crush: 'Crush',
+  droid: 'Droid',
+  goose: 'Goose',
+  kilo: 'Kilo Code',
+  kiro: 'Kiro',
+  openhands: 'OpenHands',
+  pi: 'Pi',
+  roo: 'Roo Code',
+  warp: 'Warp',
+  windsurf: 'Windsurf',
+  zed: 'Zed',
+};
+
+/** The name of a target in a sentence. */
+export const targetName = (target: Target): string =>
+  target === 'agent-skills' ? t('your other assistant') : TARGET_LABELS[target];
 
 const TARGET_ALIASES: Record<string, string> = { vscode: 'copilot', agents: 'copilot' };
 const VENDOR_TARGET_RE = /^x-[a-z][a-z0-9-]*-[a-z][a-z0-9-]*$/;

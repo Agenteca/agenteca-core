@@ -30,7 +30,14 @@ import {
   serializeLockfile,
   spaceFilesUrl,
 } from './lockfile.js';
-import { MANIFEST_FILE, ManifestFile, SUPPORTED_TARGETS, type Target, TARGET_LABELS } from './manifest.js';
+import {
+  MANIFEST_FILE,
+  ManifestFile,
+  NAMED_TARGETS,
+  SUPPORTED_TARGETS,
+  type Target,
+  targetName,
+} from './manifest.js';
 import { compareUrl, describeChanges, type PackageChanges } from './changes.js';
 import {
   type PackageContent,
@@ -65,7 +72,7 @@ import {
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.15.0';
+export const AHUB_VERSION = '0.16.0';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -259,8 +266,8 @@ export function selectTargets(
   throw new AhubError(
     'NO_TARGET',
     t(
-      'no AI assistant was recognized here. Name yours with --tool, for example: --tool claude. The names: {0}. In apm.yml, it is "targets:".',
-      [SUPPORTED_TARGETS.join(', ')],
+      'no AI assistant was recognized here. Name yours with --tool, for example: --tool claude. The names: {0}. For another assistant that reads .agents/skills (Windsurf, Kiro, Zed, Cline…): --tool agent-skills. In apm.yml, it is "targets:".',
+      [NAMED_TARGETS.join(', ')],
     ),
   );
 }
@@ -501,6 +508,9 @@ export async function prepareInstall(
       : named
         ? chooseTargets(ctx, manifestFile, chosen!, named, diagnostics)
         : selectTargets(ctx, undefined, manifest.targets, diagnostics);
+  // Written down: recognized only as long as no other assistant is, it would lose its skills to the next one.
+  if (!manifest.targets && sameSet(targets, ['agent-skills']) && manifest.apm.length > 0)
+    manifestFile.setTargets(targets);
   const locked = new Map<string, LockEntry>();
   for (const e of previousLock?.dependencies ?? []) locked.set(entryIdentity(e), e);
   // Plugins that apm put in place: nothing here could update or remove them.
@@ -621,13 +631,13 @@ export async function prepareInstall(
       const prevTargets = change === 'unchanged' ? (prev?.['x-ahub']?.targets ?? []) : [];
       const owner = pkg.ref.repoUrl?.split('/').at(-2) ?? pkg.ref.space;
       const sharedFolder = slug(owner ? `${owner}-${pkg.content.name}` : pkg.content.name);
-      /** The tools that get no automation of the package, or not all of them, or none of its workflows. */
-      let without: Record<'hooks' | 'someHooks' | 'workflows', Target[]>;
+      /** The tools that get no automation of the package, or not all of them, or none of its workflows or services. */
+      let without: Record<'hooks' | 'someHooks' | 'workflows' | 'services', Target[]>;
       /** What the package gives its tools, with the names of what it brings. */
       const build = async (names: GivenNames): Promise<AdapterResult> => {
         const built: AdapterResult = { files: [], merges: [], executables: [], diagnostics: [] };
         const { files } = built;
-        without = { hooks: [], someHooks: [], workflows: [] };
+        without = { hooks: [], someHooks: [], workflows: [], services: [] };
         const named = withNames(content, names);
         const { content: marked, marks } = markShared(named);
         for (const target of pkgTargets) {
@@ -657,6 +667,7 @@ export async function prepareInstall(
             without[res.executables.some((e) => e.kind === 'hook') ? 'someHooks' : 'hooks'].push(target);
           if (content.workflows.length > 0 && !res.files.some((f) => f.primitive === 'workflow'))
             without.workflows.push(target);
+          if (res.diagnostics.some((d) => d.code === 'MCP_TARGET_UNSUPPORTED')) without.services.push(target);
         }
         const shared = placeShared(named, marks, files, sharedFolder, ctx.scope);
         // Each tool writes an agent or a command its own way. Where apm takes part too, a file of the same
@@ -698,11 +709,8 @@ export async function prepareInstall(
         const say = (tools: Target[], message: string): void => {
           if (tools.length > 0) diagnostics.push({ code: 'PARTS_NOT_INSTALLED_NOTICE', message });
         };
-        const { hooks, someHooks, workflows } = without!;
-        const about = (tools: Target[]): string[] => [
-          pkg.content.name,
-          tools.map((x) => TARGET_LABELS[x]).join(', '),
-        ];
+        const { hooks, someHooks, workflows, services } = without!;
+        const about = (tools: Target[]): string[] => [pkg.content.name, tools.map(targetName).join(', ')];
         say(
           hooks,
           t('{0}: its automations (what it does by itself) are not installed for {1}.', about(hooks)),
@@ -719,6 +727,13 @@ export async function prepareInstall(
           t(
             '{0}: its workflows (several agents that work in turn) only exist in Claude Code; not installed for {1}.',
             about(workflows),
+          ),
+        );
+        say(
+          services,
+          t(
+            '{0}: the services it connects to (MCP servers) are not set up for {1}: add them in the settings of the assistant.',
+            about(services),
           ),
         );
       }

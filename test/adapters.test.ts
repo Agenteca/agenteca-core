@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -997,6 +997,32 @@ describe('adaptateur DeepSeek Harness', () => {
       'MCP_TARGET_UNSUPPORTED',
     ]);
     expect(after).toEqual([]);
+  });
+});
+
+describe('the other assistants (agent-skills)', () => {
+  it('gives the shared folder what DeepSeek Harness gets, and reports the rest', async () => {
+    const other = await deployAndRemove('agent-skills');
+    expect(other.deployed).toEqual((await deployAndRemove('deepseek')).deployed);
+    expect(other.res.diagnostics.map((d) => d.code)).toEqual([
+      'INSTRUCTION_TARGET_UNSUPPORTED',
+      'HOOK_TARGET_UNSUPPORTED',
+      'MCP_TARGET_UNSUPPORTED',
+    ]);
+    expect(other.after).toEqual([]);
+  });
+
+  it('is recognized only when no other assistant is', async () => {
+    const root = await tmpDir();
+    expect(detectTargets(root, 'project')).toEqual([]);
+    await mkdir(path.join(root, '.kiro'));
+    expect(detectTargets(root, 'project')).toEqual(['agent-skills']);
+    await mkdir(path.join(root, '.claude'));
+    expect(detectTargets(root, 'project')).toEqual(['claude']);
+
+    const home = await tmpDir();
+    await mkdir(path.join(home, '.codeium/windsurf'), { recursive: true });
+    expect(detectTargets(home, 'user')).toEqual(['agent-skills']);
   });
 });
 

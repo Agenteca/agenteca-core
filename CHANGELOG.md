@@ -5,6 +5,18 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+### Added
+
+- A target for the assistants that have no adapter of their own, `agent-skills` (its name in OpenAPM): about fifty of them, such as Windsurf, Kiro, Zed, Goose, Cline, Roo Code, Kilo Code and Warp, read the shared folder `.agents/skills/`. Skills are written there as they are, agents and commands as skills. What every assistant keeps in a place of its own (instructions, hooks, MCP servers) is reported, not written. An `apm.yml` that declares `agent-skills`, as the `apm` tool of Microsoft does, is no longer told that the target is ignored.
+- `NAMED_TARGETS`, the targets that are one assistant each, `OTHER_ASSISTANTS`, the ones known to read the shared folder, and `targetName()`, the name of a target in a sentence.
+- When the MCP servers of a package are not set up for an assistant (this target and DeepSeek Harness), it is said in plain words.
+
+### Fixed
+
+- README: agents and commands do reach DeepSeek Harness, as skills.
+
 ## [0.15.0] - 2027-01-01
 
 ### Added

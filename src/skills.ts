@@ -7,7 +7,7 @@ import { type DepRef, isLocalPathString, parseDepString } from './depref.js';
 import { AhubError, type Diagnostic } from './errors.js';
 import { t } from './i18n.js';
 import { entryIdentity, type LockEntry, type Lockfile } from './lockfile.js';
-import { SUPPORTED_TARGETS, type Target, TARGET_LABELS } from './manifest.js';
+import { SUPPORTED_TARGETS, type Target, targetName } from './manifest.js';
 import type { PackageContent } from './package.js';
 import { type InstallRequest, loadLock, type ProjectContext } from './project.js';
 import { splitFrontmatter } from './yaml.js';
@@ -183,12 +183,14 @@ export interface CopyPlan {
  */
 export async function planCopy(ctx: ProjectContext, req: CopyRequest): Promise<CopyPlan> {
   const to = [...new Set(req.to)].filter((x) => x !== req.from);
-  const label = (x: Target): string => TARGET_LABELS[x];
   if (to.length === 0)
-    throw new AhubError('USAGE', t('choose another tool than {0} to copy its skills to', [label(req.from)]));
+    throw new AhubError(
+      'USAGE',
+      t('choose another tool than {0} to copy its skills to', [targetName(req.from)]),
+    );
   const available = (await listSkills(ctx)).filter((s) => s.targets.includes(req.from));
   if (available.length === 0)
-    throw new AhubError('NOT_FOUND', t('no skill found for {0}', [label(req.from)]));
+    throw new AhubError('NOT_FOUND', t('no skill found for {0}', [targetName(req.from)]));
   const wanted = req.skills?.length ? [...new Set(req.skills)] : undefined;
   const unknown = wanted?.filter((name) => !available.some((s) => s.name === name)) ?? [];
   if (unknown.length > 0)
@@ -196,7 +198,7 @@ export async function planCopy(ctx: ProjectContext, req: CopyRequest): Promise<C
       'NOT_FOUND',
       t('no skill "{0}" for {1}. Available: {2}.', [
         unknown.join('", "'),
-        label(req.from),
+        targetName(req.from),
         available.map((s) => s.name).join(', '),
       ]),
     );
@@ -222,7 +224,7 @@ export async function planCopy(ctx: ProjectContext, req: CopyRequest): Promise<C
 
   const notices: Diagnostic[] = [...present].map(([x, names]) => ({
     code: 'SKILL_ALREADY_THERE_NOTICE',
-    message: t('{0} already has: {1}. Nothing to copy.', [label(x), names.join(', ')]),
+    message: t('{0} already has: {1}. Nothing to copy.', [targetName(x), names.join(', ')]),
   }));
   if (unsupported.length > 0)
     notices.push({
