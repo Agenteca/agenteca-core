@@ -67,8 +67,9 @@ export async function loadWithdrawn(
       const res = await doFetch(`${reg.url.replace(/\/+$/, '')}/api/v1/withdrawn`, {
         headers: { accept: 'application/json' },
       });
-      // A server of an earlier version has no such list.
-      if (res.status === 404) return [];
+      // A server of an earlier version has no such list; the site of a company, closed to those who are not
+      // signed in, has no public catalog, so nothing that it could have withdrawn from one.
+      if ([401, 403, 404].includes(res.status)) return [];
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { items } = (await res.json()) as { items?: unknown };
       if (!Array.isArray(items)) throw new Error('items');

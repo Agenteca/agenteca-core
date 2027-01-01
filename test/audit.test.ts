@@ -187,6 +187,8 @@ describe('the packages that a catalog withdrew', () => {
       return said;
     };
     expect(await ask({}, 404)).toEqual([]);
+    // The site of a company, for its people only.
+    expect(await ask({ error: { code: 'UNAUTHENTICATED' } }, 401)).toEqual([]);
     expect((await ask({}, 503)).map((d) => d.code)).toEqual(['WITHDRAWN_NOT_READ']);
     expect((await ask({ items: 'none' }, 200)).map((d) => d.code)).toEqual(['WITHDRAWN_NOT_READ']);
   });
