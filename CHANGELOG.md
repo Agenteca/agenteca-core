@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed
+
+- What was said about a package when it was installed (a service without an address, a part that a tool does not take) is no longer said again each time another package is added, updated or removed: it read as if it were about the other one. It is still said when the package gains a tool, when everything is read again, and in a project that was just cloned.
+
 ## [0.14.1] - 2027-01-01
 
 ### Fixed

@@ -1,7 +1,7 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -288,5 +288,31 @@ describe('MCP server without an address', () => {
     ).toEqual(['good']);
     expect(prepared.diagnostics.map((d) => d.code)).toContain('MCP_ADDRESS_MISSING');
     expect(existsSync(ctx.lockPath)).toBe(true);
+  });
+
+  it('is not said again when another package changes', async () => {
+    const plug = await gitRepo({
+      '.claude-plugin/plugin.json': '{"name":"plug"}',
+      '.mcp.json': '{"mcpServers":{"gmail":{"type":"http","url":""}}}',
+      'skills/one/SKILL.md': SKILL,
+    });
+    const other = await gitRepo({ 'SKILL.md': SKILL.replace('one', 'other') });
+    const ctx = await testContext({
+      'github.com/acme/plug': plug.dir,
+      'github.com/acme/other': other.dir,
+    });
+    const said = (p: { diagnostics: Array<{ code: string }> }): boolean =>
+      p.diagnostics.some((d) => d.code === 'MCP_ADDRESS_MISSING');
+    expect(said(await install(ctx, { add: [dep('acme/plug')], targets: ['claude'], initName: 'p' }))).toBe(
+      true,
+    );
+    expect(said(await install(ctx, { add: [dep('acme/other')] }))).toBe(false);
+    expect(said(await install(ctx, { remove: ['github.com/acme/other'] }))).toBe(false);
+    // Recorded, but not there yet, as in a project that was just cloned: said with the other package.
+    await rm(path.join(ctx.root, '.claude'), { recursive: true });
+    expect(said(await install(ctx, { add: [dep('acme/other')] }))).toBe(true);
+    // The package itself is concerned again: by a new tool, or when everything is read again.
+    expect(said(await install(ctx, {}))).toBe(true);
+    expect(said(await install(ctx, { targets: ['claude', 'codex'] }))).toBe(true);
   });
 });

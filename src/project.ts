@@ -546,8 +546,17 @@ export async function prepareInstall(
       if (found && !ref.label) manifestFile.setApmDependency(found.ref);
     }
 
-    const works: Array<NamedPackage & { built: AdapterResult; before: GivenNames; report: PackageReport }> =
-      [];
+    const works: Array<
+      NamedPackage & {
+        built: AdapterResult;
+        before: GivenNames;
+        report: PackageReport;
+        /** What its content calls for, whatever the tool. */
+        remarks: Diagnostic[];
+        /** Recorded as it is, for each of its tools. */
+        settled: boolean;
+      }
+    > = [];
     const reports: PackageReport[] = [];
     const executables: ExecutableNotice[] = [];
     const scanInputs: Array<{ path: string; bytes: Buffer }> = [];
@@ -757,6 +766,11 @@ export async function prepareInstall(
         files: built.files,
         held: new Set(prev?.deployed_files),
         report,
+        remarks: pkg.content.diagnostics
+          // A service that is left out anyway: that its address is missing changes nothing.
+          .filter((d) => !(unconnected.has(pkg.identity) && d.code === 'MCP_ADDRESS_MISSING'))
+          .map((d) => ({ ...d, message: t('{0}: {1}', [pkg.content.name, d.message]) })),
+        settled: change === 'unchanged' && pkgTargets.every((x) => prevTargets.includes(x)),
         build: async (names) => (work.built = await build(names)).files,
       };
       works.push(work);
@@ -775,7 +789,6 @@ export async function prepareInstall(
       const { identity, name } = report;
       ops.push({ identity, name, files: built.files, merges: built.merges });
       executables.push(...built.executables);
-      diagnostics.push(...built.diagnostics);
       if (Object.keys(names).length === 0) continue;
       given.set(identity, names);
       report.summary = summarizePackage(withNames(content, names));
@@ -803,9 +816,20 @@ export async function prepareInstall(
     });
     const resolvedIds = new Set(resolved.map((p) => p.identity));
     const removedPackages = [...locked.keys()].filter((id) => !resolvedIds.has(id));
-    removedPackages.forEach(leaveToApm);
-    const manifestText = manifestFile.toString();
     const namedIds = new Set([...refresh, ...gifts.keys()]);
+    removedPackages.forEach(leaveToApm);
+    // What was said when a package was installed is not said again when another one changes. In a project
+    // that was just cloned, a package is recorded but not there yet: it has its say.
+    const there = (w: (typeof works)[number]): boolean =>
+      w.settled &&
+      !namedIds.has(w.report.identity) &&
+      w.built.executables.every((e) => e.alreadyInstalled) &&
+      prepared.plan.files.every((f) => f.action === 'unchanged' || !f.owners.includes(w.report.identity));
+    const silent = works.filter(there);
+    const elsewhere = silent.length < works.length || removedPackages.length > 0;
+    for (const w of works)
+      if (!elsewhere || !silent.includes(w)) diagnostics.push(...w.remarks, ...w.built.diagnostics);
+    const manifestText = manifestFile.toString();
     const concerned = new Set<string>(
       namedIds.size > 0
         ? reports.filter((r) => namedIds.has(r.identity)).flatMap((r) => gifts.get(r.identity) ?? r.targets)

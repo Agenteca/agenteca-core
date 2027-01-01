@@ -199,7 +199,8 @@ class Restart extends Error {}
 /**
  * Resolves the dependency graph of a manifest: breadth-first walk,
  * intersection of SemVer ranges across chains (req-rs-001), fails closed if
- * the intersection is empty.
+ * the intersection is empty. `diagnostics` is about the resolution: what the content of a package
+ * calls for stays with it.
  */
 export async function resolveAll(
   manifest: Manifest,
@@ -387,15 +388,6 @@ async function resolveOnce(
     }
 
     resolved.set(pkg.identity, pkg);
-    diagnostics.push(
-      ...pkg.content.diagnostics
-        // A service that is left out anyway: that its address is missing changes nothing.
-        .filter((d) => !(req.ref.connections === false && d.code === 'MCP_ADDRESS_MISSING'))
-        .map((d) => ({
-          ...d,
-          message: t('{0}: {1}', [pkg.content.name, d.message]),
-        })),
-    );
     for (const child of opts.transitive === false ? [] : (pkg.content.manifest?.apm ?? [])) {
       if (pkg.source === 'space' && child.kind === 'local')
         throw new AhubError(
