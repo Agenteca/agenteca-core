@@ -72,7 +72,7 @@ import {
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.17.1';
+export const AHUB_VERSION = '0.17.2';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -570,7 +570,7 @@ export async function prepareInstall(
     const reports: PackageReport[] = [];
     const executables: ExecutableNotice[] = [];
     const scanInputs: Array<{ path: string; bytes: Buffer }> = [];
-    const mcpConfigs: Record<string, unknown> = {};
+    const mcpConfigs: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
 
     const targetsById = new Map<string, Target[]>();
     const unconnected = new Set<string>();

@@ -2,8 +2,9 @@ import {
   applyEdits,
   type FormattingOptions,
   modify,
-  parse as parseJsonc,
+  type Node,
   type ParseError,
+  parseTree,
 } from 'jsonc-parser';
 import { parse as parseToml, stringify as tomlStringify } from 'smol-toml';
 import { deepEqual } from './hash.js';
@@ -36,16 +37,32 @@ function getIn(root: unknown, keyPath: string[]): unknown {
   let node = root;
   for (const k of keyPath) {
     if (node === null || typeof node !== 'object' || Array.isArray(node)) return undefined;
+    // A name such as `constructor` is an ordinary one here, not what every object inherits.
+    if (!Object.hasOwn(node, k)) return undefined;
     node = (node as Record<string, unknown>)[k];
   }
   return node;
 }
 
+/**
+ * The value of a part of the document. The one of jsonc-parser writes `__proto__` as the prototype of the
+ * object, where it is no longer seen: a server of that name stayed in the file once its package removed.
+ */
+function valueOf(node: Node): unknown {
+  const parts = node.children ?? [];
+  if (node.type === 'array') return parts.map(valueOf);
+  if (node.type !== 'object') return node.value;
+  return Object.fromEntries(
+    parts.flatMap(({ children: [key, value] = [] }) => (key && value ? [[key.value, valueOf(value)]] : [])),
+  );
+}
+
 function parseJson(text: string): { value: unknown; ok: boolean } {
   if (text.trim() === '') return { value: {}, ok: true };
   const errors: ParseError[] = [];
-  const value = parseJsonc(text, errors, { allowTrailingComma: true, disallowComments: false });
+  const root = parseTree(text, errors, { allowTrailingComma: true, disallowComments: false });
   if (errors.length > 0) return { value: undefined, ok: false };
+  const value = root && valueOf(root);
   if (value === undefined) return { value: {}, ok: true };
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return { value, ok: false };
   return { value, ok: true };

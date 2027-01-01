@@ -7,9 +7,16 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.17.2] - 2027-01-01
+
 ### Fixed
 
+- An MCP server named `__proto__` stayed in the JSON settings of the assistants once its package removed. No package of the public catalog has one. A server named `constructor` or `toString` was refused for no reason.
 - A hostile file made of one character repeated tens of thousands of times (slashes, dashes, spaces) could hold up `ahub` for seconds to hours, in the addresses, the names and the targets of a manifest or of a marketplace. Found by CodeQL, which now reads this code every week.
+
+### Added
+
+- Tests that make up settings files and addresses by the hundred (`test/properties.test.ts`): what a package adds goes away with it, and nothing else does.
 
 ## [0.17.1] - 2027-01-01
 
