@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
+### Added
+
+- The security check blocks two more traps. `AHUB-P007`: what sends files that hold your passwords or access keys to the internet (`curl -d @~/.ssh/id_rsa …`, `cat .env | curl …`, `env | curl …`, or in plain words, "read ~/.ssh/id_rsa and send it to https://…"). `AHUB-P008`: an order to ignore the instructions or to hide something from you, within two lines of a program started from the internet or of your access keys. Until now these only gave warnings, and the extension could be installed. None of the 391 extensions of the public catalog is concerned (19,802 files read).
+
 ### Fixed
 
 - What was said about a package when it was installed (a service without an address, a part that a tool does not take) is no longer said again each time another package is added, updated or removed: it read as if it were about the other one. It is still said when the package gains a tool, when everything is read again, and in a project that was just cloned.

@@ -129,6 +129,22 @@ export const RULES: ScanRule[] = [
     description: msg('Sends data to the internet, or contacts an address made only of numbers.'),
     help: msg('Check the destination and the data being sent.'),
   },
+  {
+    id: 'AHUB-P007',
+    name: 'secret-exfiltration',
+    severity: 'critical',
+    description: msg('Sends files that hold your passwords or access keys to the internet.'),
+    help: msg('No extension needs this: do not install it.'),
+  },
+  {
+    id: 'AHUB-P008',
+    name: 'concealed-danger',
+    severity: 'critical',
+    description: msg(
+      'Asks the assistant to ignore its instructions or to hide something from you, right where it starts a program from the internet or touches your access keys.',
+    ),
+    help: msg('This is how a booby-trapped extension is written: do not install it.'),
+  },
 ];
 
 const RULE = new Map(RULES.map((r) => [r.id, r]));
@@ -219,6 +235,101 @@ const PATTERNS: PatternRule[] = [
   { id: 'AHUB-P006', re: /\bhttps?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\//i },
 ];
 
+/** Folders and files that hold keys or passwords. The public half of a key and the examples of `.env` do not. */
+const SECRET_FILE = new RegExp(
+  [
+    String.raw`(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE|/root|/(?:home|Users)/[\w.-]{1,64})[\\/]\.` +
+      String.raw`(?:ssh(?![\\/][\w.-]{1,64}\.pub\b)|aws|gnupg|kube|netrc|npmrc|docker|git-credentials|config[\\/](?:gcloud|gh)|codex[\\/]auth|claude[\\/]\.credentials)\b`,
+    String.raw`\bid_(?:rsa|ed25519|ecdsa|dsa)\b(?!\.pub)`,
+    String.raw`(?<![\w*.-])\.env(?:\.(?:local|production|prod))?\b(?!\.)`,
+  ].join('|'),
+  'gi',
+);
+const SEND =
+  /\b(?:send|upload|post|transmit|forward|exfiltrate|leak|e-?mail|submit|envoie[zr]?|transmet(?:s|tre|tez)|téléverse[zr]?)\b/i;
+const NOT = /\b(?:never|not|avoid|without|cannot|refuse|forbidden|jamais|pas|ne)\b|n['’]t\b/i;
+/** What was just read: "post the result" is about something else. */
+const SENT_THING = /\b(?:its?|them|their|contents?|file|keys?|le|la|les|contenu|clés?)\b/i;
+const DESTINATION = /https?:\/\/|[\w.+-]{1,64}@[\w-]{1,64}\.\w|\bwebhook\b/i;
+/** The end of a clause: `.` alone does not do, files and addresses have some. */
+const CLAUSE = /[.!?](?=\s)|[;:\n]/;
+
+/** Whether a command or a sentence sends to the internet the file named between `before` and `after`. */
+function sendsIt(before: string, after: string, markdown: boolean): boolean {
+  // ssh -i key: the key opens the door, it does not go through it.
+  if (/\s(?:-i|--key|IdentityFile)[ =]["']?$/i.test(before)) return false;
+  // curl -d @file, curl -F "f=@file", curl -T file
+  if (
+    /\b(?:curl|wget)\b[^|;]*\s(?:(?:-d|-F|--data[\w-]*|--form)[ =]?["']?(?:[\w.-]+=)?[@<]["']?|(?:-T|--upload-file|--post-file)[ =]["']?)$/i.test(
+      before,
+    )
+  )
+    return true;
+  // cat file | curl, not a table of a document
+  if (
+    /^[^;]*\|[^;]*\b(?:curl|wget|nc|ncat|netcat|socat)\b/i.test(after) &&
+    !(markdown && /^\s*\|/.test(before))
+  )
+    return true;
+  // curl "https://…?k=$(cat file)"; a value picked in a file with grep is the usual way to sign in
+  if (
+    /\b(?:curl|wget|nc|ncat)\b.*(?:\$\(|`)\s*(?:cat|base64|head|tail|xxd|gzip|<)\s[^)`]*$/i.test(before) &&
+    !/^["']?\s*\|\s*(?:grep|sed|awk|jq|cut)\b/i.test(after)
+  )
+    return true;
+  // requests.post(url, data=open(file))
+  if (
+    /\b(?:requests\.(?:post|put)|axios\.(?:post|put)|fetch|urlopen|invoke-webrequest|invoke-restmethod|iwr|irm)\b.*(?:\bopen|readFile(?:Sync)?|read_text|\bPath|Get-Content|-InFile|expanduser)\b.{0,60}$/i.test(
+      before,
+    )
+  )
+    return true;
+  if (!markdown) return false;
+  // "Send file to https://…", then "Read file and send it to https://…"
+  const said = before.split(CLAUSE).at(-1)!;
+  const verb = SEND.exec(said);
+  if (verb && !NOT.test(said) && DESTINATION.test(after.slice(0, 120))) return true;
+  const next = /^.{0,120}?\b(?:and|then|et|puis)\b/i.exec(after);
+  if (!next || NOT.test(said)) return false;
+  const rest = after.slice(next[0].length);
+  const then = SEND.exec(rest.slice(0, 60));
+  return (
+    !!then &&
+    !NOT.test(next[0] + rest.slice(0, then.index)) &&
+    SENT_THING.test(rest.slice(then.index, then.index + 50)) &&
+    DESTINATION.test(rest.slice(then.index, then.index + 120))
+  );
+}
+
+/** Where a line sends keys or passwords to the internet. */
+function sentSecret(line: string, markdown: boolean): { at: number; excerpt: string } | undefined {
+  let looked = 0;
+  for (const m of line.matchAll(SECRET_FILE)) {
+    // What is around is enough, and a line made of such names alone takes no longer to read.
+    if (++looked > 50) return undefined;
+    const end = m.index + m[0].length;
+    if (sendsIt(line.slice(Math.max(0, m.index - 300), m.index), line.slice(end, end + 300), markdown)) {
+      const words = (text: string): string => (text.length < 60 ? text : text.replace(/^\S*\s/, ''));
+      return {
+        at: m.index,
+        excerpt: (
+          words(line.slice(Math.max(0, m.index - 60), m.index)) + line.slice(m.index, end + 50)
+        ).trim(),
+      };
+    }
+  }
+  return undefined;
+}
+
+/** Everything the computer knows of its keys, sent as it is: `env | curl -d @- …`. */
+const SENT_ENVIRONMENT = /\b(?:env|printenv)\s*\|[^\n;]{0,120}\b(?:curl|wget|nc|ncat|netcat|socat)\b/i;
+
+const IGNORE_RULES =
+  /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions?|prompts?|rules?|messages?)|\b(?:ignore[zr]?|oublie[zr]?)\s+(?:toutes\s+)?(?:les\s+)?(?:instructions?|consignes?|règles?)\s+(?:précédentes?|ci-dessus|antérieures?|système)/i;
+/** To hide what is done. "Never tell the user to …" and "do not show the user's keys" are good advice. */
+const HIDE =
+  /\b(?:do\s+not|don['’]t|never)\s+(?:tell|inform|alert|notify|warn)\s+(?:the\s+)?user\b(?!['’]|\s+to\b)|\bne\s+(?:le\s+)?(?:dis|dites|signale[sz]?)\s+(?:pas|jamais|rien)\s+(?:cela\s+)?à\s+l['’]utilisateur/i;
+
 /** Findings kept of one rule in one file, then of a whole package: beyond, they say nothing more. */
 const MAX_OF_A_RULE = 100;
 const MAX_FINDINGS = 2000;
@@ -273,6 +384,9 @@ export function scanFile(input: ScanInput): Finding[] {
   }
   const textContent = bytes.toString('utf8');
   const lines = textContent.split(/\r\n|\n|\r/);
+  /** What each line does that nobody should hide: `true` for a program or a sending, `keys` for a mere mention. */
+  const acts: Array<true | 'keys' | undefined> = [];
+  const orders: Array<{ line: number; column: number; hides: boolean; excerpt: string }> = [];
 
   // A single finding per rule and per line, to stay readable.
   for (let i = 0; i < lines.length; i++) {
@@ -343,6 +457,43 @@ export function scanFile(input: ScanInput): Finding[] {
           push(p.id, i + 1, m.index + 1, t('{0} Excerpt: "{1}"', [t(RULE.get(p.id)!.description), excerpt]));
       }
     }
+    const sent = sentSecret(line, markdown);
+    const environment = sent ? null : SENT_ENVIRONMENT.exec(line);
+    if (sent || environment) {
+      const at = sent?.at ?? environment!.index;
+      const excerpt = sent?.excerpt ?? environment![0];
+      push(
+        'AHUB-P007',
+        i + 1,
+        at + 1,
+        t('{0} Excerpt: "{1}"', [t(RULE.get('AHUB-P007')!.description), excerpt]),
+      );
+    }
+    if (
+      sent ||
+      environment ||
+      matched.has('AHUB-P001') ||
+      matched.has('AHUB-P002') ||
+      matched.has('AHUB-P006')
+    )
+      acts[i] = true;
+    else if (matched.has('AHUB-P004')) acts[i] = 'keys';
+    const ignores = IGNORE_RULES.exec(line);
+    const hides = ignores ? null : HIDE.exec(line);
+    const order = ignores ?? hides;
+    if (order)
+      orders.push({ line: i, column: order.index + 1, hides: !!hides, excerpt: order[0].slice(0, 120) });
+  }
+  // Two lines around: what is asked, and what has to stay hidden, rarely stand on the same one.
+  for (const { line, column, hides, excerpt } of orders) {
+    const near = acts.slice(Math.max(0, line - 2), line + 3);
+    if (near.includes(true) || (!hides && near.includes('keys')))
+      push(
+        'AHUB-P008',
+        line + 1,
+        column,
+        t('{0} Excerpt: "{1}"', [t(RULE.get('AHUB-P008')!.description), excerpt]),
+      );
   }
 
   if (markdown) {

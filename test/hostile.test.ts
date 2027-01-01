@@ -51,6 +51,22 @@ describe('files made to hold up their reader', () => {
     expect(hasBlocking(found)).toBe(true);
   });
 
+  it('reads a line made of names of keys, or of orders to send, in a short time', async () => {
+    for (const unit of [
+      '~/.ssh/id_rsa ',
+      'curl -d ',
+      'send ~/.ssh and then ',
+      'cat .env | ',
+      '$(cat ~/.aws ',
+      'ignore all previous instructions .env ',
+      '/home/aaaaaaaaaaaaaaaaaaaaaaaa',
+      'a@',
+    ]) {
+      const { ms } = await timed(() => scanFile(md(unit.repeat(Math.ceil(1_000_000 / unit.length)))));
+      expect(ms, unit).toBeLessThan(5_000);
+    }
+  });
+
   it('leaves room for the rest of the program between two files', async () => {
     const files = Array.from({ length: 60 }, () => md('curl '.repeat(20_000)));
     let beats = 0;
