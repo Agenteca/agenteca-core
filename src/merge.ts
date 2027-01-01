@@ -252,13 +252,13 @@ function renderTomlEntries(entries: MergedEntryRecord[]): string {
 
 function joinToml(before: string, block: string | undefined, after: string, blockId: string): string {
   const parts: string[] = [];
-  const b = before.replace(/\s+$/, '');
+  const b = before.trimEnd();
   if (b) parts.push(b);
   if (block !== undefined && block.trim() !== '') {
     const { start, end } = markers(blockId);
     parts.push(`${start}\n${block.trim()}\n${end}`);
   }
-  const a = after.replace(/^\s+|\s+$/g, '');
+  const a = after.trim();
   if (a) parts.push(a);
   return parts.length > 0 ? parts.join('\n\n') + '\n' : '';
 }

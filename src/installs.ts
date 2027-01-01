@@ -9,6 +9,7 @@
 import type { AhubConfig, RegistryConfig } from './config.js';
 import { depIdentity, parseDepString } from './depref.js';
 import { loadCatalog, type RegistryContext } from './registry.js';
+import { withoutEnd } from './text.js';
 
 /** Why installs are not reported: the user's setting, `DO_NOT_TRACK`, or continuous integration. */
 export type InstallCountOff = 'config' | 'do-not-track' | 'ci';
@@ -229,7 +230,7 @@ async function post<R extends { registry: string }>(
     for (let i = 0; i < items.length; i += 50) {
       const batch = items.slice(i, i + 50);
       try {
-        const res = await doFetch(`${reg.url.replace(/\/+$/, '')}/api/v1/${route}`, {
+        const res = await doFetch(`${withoutEnd(reg.url, '/')}/api/v1/${route}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify(body(batch)),

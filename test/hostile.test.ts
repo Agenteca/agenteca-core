@@ -4,6 +4,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   hasBlocking,
+  mergeToml,
+  parseDepEntry,
+  parseDepString,
+  registryNameFromUrl,
+  sourceToDep,
   ManifestFile,
   parseYamlSafe,
   readPackage,
@@ -49,6 +54,32 @@ describe('files made to hold up their reader', () => {
     ]);
     expect(found).toHaveLength(2001);
     expect(hasBlocking(found)).toBe(true);
+  });
+
+  it('reads addresses, names and settings that repeat one character, in a short time', async () => {
+    const long = (unit: string, end = 'x') => unit.repeat(200_000) + end;
+    const swallow = (read: () => unknown) => {
+      try {
+        read();
+      } catch {
+        // Refused, as it should be: what counts is the time it takes.
+      }
+    };
+    const { ms } = await timed(() => {
+      swallow(() => parseDepString(`acme/${long('/')}`));
+      swallow(() => parseDepString(`https://host.test/acme/repo${long('/')}`));
+      swallow(() => parseDepString(`http://${long(':', '')}`));
+      swallow(() => parseDepEntry({ git: 'https://host.test/acme/repo', path: `a${long('/')}` }));
+      swallow(() => registryNameFromUrl(`https://host.test/a${long('-')}`));
+      swallow(() => registryNameFromUrl(`https://host.test/${long('#', '\n')}`));
+      swallow(() => sourceToDep(`./a${long('/')}`, undefined, { baseRepo: 'acme/repo' }));
+      swallow(() => sourceToDep({ source: 'github', repo: 'a/b', path: `a${long('/')}` }, undefined, {}));
+      swallow(() => mergeToml(`a = 1${long(' ')} = 2\n`, 'acme', [], []));
+      swallow(() =>
+        ManifestFile.parse(`name: a\nversion: 1.0.0\ntarget: x-a${long('-a', '!')}\n`, 'apm.yml'),
+      );
+    });
+    expect(ms).toBeLessThan(5_000);
   });
 
   it('reads a line made of names of keys, or of orders to send, in a short time', async () => {

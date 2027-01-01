@@ -11,6 +11,7 @@ import {
 import { AhubError, type Diagnostic } from './errors.js';
 import { parseYamlDocument } from './yaml.js';
 import { t } from './i18n.js';
+import { withoutEnd } from './text.js';
 
 export const MANIFEST_FILE = 'apm.yml';
 
@@ -101,7 +102,9 @@ export const targetName = (target: Target): string =>
   target === 'agent-skills' ? t('your other assistant') : TARGET_LABELS[target];
 
 const TARGET_ALIASES: Record<string, string> = { vscode: 'copilot', agents: 'copilot' };
-const VENDOR_TARGET_RE = /^x-[a-z][a-z0-9-]*-[a-z][a-z0-9-]*$/;
+/** `x-vendor-name`. */
+const isVendorTarget = (target: string): boolean =>
+  /^x-[a-z][a-z0-9-]*$/.test(target) && /-[a-z]/.test(target.slice(3));
 const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
 
@@ -160,7 +163,7 @@ export function normalizeTargets(value: unknown, file: string): string[] | undef
       if (
         !(CANONICAL_TARGETS as readonly string[]).includes(target) &&
         !(SUPPORTED_TARGETS as readonly string[]).includes(target) &&
-        !VENDOR_TARGET_RE.test(target)
+        !isVendorTarget(target)
       ) {
         invalid(file, t('unknown target "{0}"', [token]));
       }
@@ -435,11 +438,11 @@ export class ManifestFile {
    * or by short repository name when it is not ambiguous.
    */
   findDependency(query: string): DepRef | undefined {
-    const q = query.replace(/#.*$/, '');
+    const q = query.split('#', 1)[0]!;
     const exact = this.manifest.apm.find((d) => depIdentity(d) === q || d.localPath === q);
     if (exact) return exact;
     const candidates = this.manifest.apm.filter((d) => {
-      if (d.kind === 'local') return d.localPath!.replace(/\/+$/, '').split('/').pop() === q;
+      if (d.kind === 'local') return withoutEnd(d.localPath!, '/').split('/').pop() === q;
       if (d.kind === 'space') return d.alias === q || q === `space:${d.space}/${d.extension}`;
       if (d.kind !== 'git') return false;
       const short = `${d.owner}/${d.repo}${d.virtualPath ? `/${d.virtualPath}` : ''}`;

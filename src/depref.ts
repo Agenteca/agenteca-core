@@ -1,5 +1,6 @@
 import { AhubError } from './errors.js';
 import { t } from './i18n.js';
+import { withoutEnd } from './text.js';
 
 export const IMPLEMENTATION_DEFAULT_HOST = 'github.com';
 
@@ -84,7 +85,7 @@ export function serverAddress(url: string): string | undefined {
     return undefined;
   // `https://ftp://host` is an address for the URL parser, whose host would be `ftp`.
   if (u.pathname.includes('//')) return undefined;
-  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+  return `${u.origin}${withoutEnd(u.pathname, '/')}`;
 }
 
 /** An extension of a private space, by its number; `undefined` when one of the three is not right. */
@@ -267,7 +268,7 @@ function parseAddress(input: string, defaultHost: string, whole: boolean): DepRe
   const main = hashAt === -1 ? entry : entry.slice(0, hashAt);
   const ref = hashAt === -1 ? undefined : entry.slice(hashAt + 1);
 
-  if (/^https?:\/\/[^/@]*:[^/@]*@/.test(main))
+  if (/^https?:\/\/([^/@]*)@/.exec(main)?.[1]?.includes(':'))
     bad(entry, t('leave the password out of the address: git uses the one saved on this computer'));
   // The "Clone" button of Bitbucket and Azure DevOps puts the account name before the host.
   const urlMatch =
@@ -280,7 +281,7 @@ function parseAddress(input: string, defaultHost: string, whole: boolean): DepRe
         ? 'http'
         : 'ssh';
     const port = urlMatch[3] ? Number(urlMatch[3]) : undefined;
-    const segments = urlMatch[4]!.replace(/\/+$/, '').split('/');
+    const segments = withoutEnd(urlMatch[4]!, '/').split('/');
     return finishGit(entry, form, urlMatch[2]!, port, segments, ref, whole);
   }
   const scpMatch = /^git@([^/:]+)[:/](.+)$/.exec(main);
@@ -332,7 +333,7 @@ export function parseDepEntry(entry: unknown, defaultHost = IMPLEMENTATION_DEFAU
     ref = parseAddress(o.git, defaultHost, typeof o.path === 'string' && o.path !== '');
     if (ref.kind !== 'git') bad(label, t('"git" must point to a repository'));
     if (typeof o.path === 'string' && o.path) {
-      const p = o.path.replace(/^\/+|\/+$/g, '');
+      const p = withoutEnd(o.path.replace(/^\/+/, ''), '/');
       for (const seg of p.split('/')) {
         if (!SEGMENT_RE.test(seg) || seg === '..' || seg === '.')
           bad(label, t('invalid path "{0}"', [o.path]));

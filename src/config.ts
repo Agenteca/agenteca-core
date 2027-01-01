@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AhubError } from './errors.js';
 import { t } from './i18n.js';
+import { withoutEnd } from './text.js';
 
 /**
  * Configuration specific to ahub (list of registries). No standard covers
@@ -37,11 +38,11 @@ export const DEFAULT_REGISTRY_URL = 'https://agenteca.org';
 
 export function defaultRegistryUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const url = env.AHUB_DEFAULT_REGISTRY ?? DEFAULT_REGISTRY_URL;
-  return url.trim() ? url.trim().replace(/\/+$/, '') : undefined;
+  return url.trim() ? withoutEnd(url.trim(), '/') : undefined;
 }
 
 const sameUrl = (a: string, b: string) =>
-  a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase();
+  withoutEnd(a, '/').toLowerCase() === withoutEnd(b, '/').toLowerCase();
 
 /**
  * Registries in use: the configured ones, with the official catalog first unless the user removed
@@ -113,15 +114,11 @@ export function inferRegistryKind(url: string): RegistryConfig['kind'] {
 }
 
 export function registryNameFromUrl(url: string): string {
-  const cleaned = url
-    .replace(/\.git$/, '')
-    .replace(/[#?].*$/, '')
-    .replace(/\/+$/, '');
+  const cleaned = withoutEnd(url.replace(/\.git$/, '').split(/[#?]/, 1)[0]!, '/');
   const last = cleaned.split(/[/:]/).filter(Boolean).pop() ?? 'registre';
-  return (
-    last
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'registre'
-  );
+  const name = last
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+/, '');
+  return withoutEnd(name, '-') || 'registre';
 }

@@ -16,6 +16,7 @@ import {
 } from './marketplace.js';
 import { repoLocation, resolveLocalPath, settleRepository } from './resolver.js';
 import { getLocale, t } from './i18n.js';
+import { withoutEnd } from './text.js';
 
 export interface RegistryContext {
   git: GitOptions;
@@ -46,7 +47,7 @@ async function catalogFromDir(
       for (const e of catalog.entries) {
         if (/^\.{1,2}\//.test(e.source)) {
           const rel = e.source.replace(/^\.\//, '');
-          if (ctx.baseDir) e.source = `${ctx.baseDir.replace(/\/+$/, '')}/${rel}`;
+          if (ctx.baseDir) e.source = `${withoutEnd(ctx.baseDir, '/')}/${rel}`;
           else if (ctx.baseRepo) e.source = `${ctx.baseRepo}/${rel}${ctx.baseRef ? `#${ctx.baseRef}` : ''}`;
         }
       }
@@ -114,7 +115,7 @@ export async function loadCatalog(
   };
 }
 
-const baseOf = (reg: RegistryConfig): string => reg.url.replace(/\/+$/, '');
+const baseOf = (reg: RegistryConfig): string => withoutEnd(reg.url, '/');
 
 /** One answer of the REST API of an Agenteca server, described by the OpenAPI document of agenteca-server. */
 async function served(reg: RegistryConfig, ctx: RegistryContext, pathAndQuery: string): Promise<Response> {

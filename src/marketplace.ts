@@ -1,6 +1,7 @@
 import { cloneUrl, type DepRef, parseDepString } from './depref.js';
 import type { Diagnostic } from './errors.js';
 import { t } from './i18n.js';
+import { withoutEnd } from './text.js';
 
 /** Normalised catalog entry, independent of the marketplace format. */
 export interface CatalogEntry {
@@ -105,7 +106,7 @@ function withRef(base: string, ref: string | undefined): string {
 
 /** The address of a repository, as a folder can follow it: `.git` ends its name where nothing else does. */
 function repositoryAddress(url: string, followed: boolean): string {
-  const bare = url.replace(/\/+$/, '').replace(/\.git$/, '');
+  const bare = withoutEnd(url, '/').replace(/\.git$/, '');
   const [, host = '', place = ''] = /^(?:\w+:\/\/)?(?:[^/@]+@)?([^/:]+)(?::\d+)?[/:](.+)$/.exec(bare) ?? [];
   const known =
     /^(github\.com|bitbucket\.org|.+\.azure\.com|.+\.visualstudio\.com)$/i.test(host) ||
@@ -121,11 +122,11 @@ export function sourceToDep(
   ctx: MarketplaceContext,
 ): string | undefined {
   const relative = (p: string): string | undefined => {
-    let rel = p.replace(/^\.\//, '').replace(/\/+$/, '');
+    let rel = withoutEnd(p.replace(/^\.\//, ''), '/');
     if (pluginRoot && !p.startsWith('./') && !p.startsWith('/'))
-      rel = `${pluginRoot.replace(/^\.\//, '').replace(/\/+$/, '')}/${rel}`;
+      rel = `${withoutEnd(pluginRoot.replace(/^\.\//, ''), '/')}/${rel}`;
     if (rel.split('/').includes('..')) return undefined;
-    if (ctx.baseDir) return rel ? `${ctx.baseDir.replace(/\/+$/, '')}/${rel}` : ctx.baseDir;
+    if (ctx.baseDir) return rel ? `${withoutEnd(ctx.baseDir, '/')}/${rel}` : ctx.baseDir;
     if (ctx.baseRepo) return withRef(rel ? `${ctx.baseRepo}/${rel}` : ctx.baseRepo, ctx.baseRef);
     return undefined;
   };
@@ -133,7 +134,8 @@ export function sourceToDep(
   if (source === null || typeof source !== 'object') return undefined;
   const s = source as Record<string, unknown>;
   const ref = str(s.sha) ?? str(s.ref);
-  const sub = str(s.path)?.replace(/^\.?\/+|\/+$/g, '');
+  const given = str(s.path);
+  const sub = given === undefined ? undefined : withoutEnd(given.replace(/^\.?\/+/, ''), '/');
   switch (s.source) {
     case 'github': {
       const repo = str(s.repo);

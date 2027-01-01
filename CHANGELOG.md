@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+
+- A hostile file made of one character repeated tens of thousands of times (slashes, dashes, spaces) could hold up `ahub` for seconds to hours, in the addresses, the names and the targets of a manifest or of a marketplace. Found by CodeQL, which now reads this code every week.
+
 ## [0.17.1] - 2027-01-01
 
 ### Added

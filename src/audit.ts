@@ -16,6 +16,7 @@ import { holdsEntry } from './merge.js';
 import { type InstalledPackage, listInstalled, loadLock, type ProjectContext } from './project.js';
 import type { RegistryContext } from './registry.js';
 import { type Finding, hasBlocking, type ScanInput, scanFilesInTurns } from './scan.js';
+import { withoutEnd } from './text.js';
 
 /** A package that a catalog took down and tells those who installed it about. */
 export interface WithdrawnPackage {
@@ -64,7 +65,7 @@ export async function loadWithdrawn(
   const doFetch = ctx.fetch ?? fetch;
   const read = async (reg: RegistryConfig): Promise<WithdrawnPackage[]> => {
     try {
-      const res = await doFetch(`${reg.url.replace(/\/+$/, '')}/api/v1/withdrawn`, {
+      const res = await doFetch(`${withoutEnd(reg.url, '/')}/api/v1/withdrawn`, {
         headers: { accept: 'application/json' },
       });
       // A server of an earlier version has no such list; the site of a company, closed to those who are not
@@ -151,7 +152,7 @@ async function scanInstalled(inputs: ScanInput[]): Promise<Finding[]> {
 /** The entry as a text to scan, and the line of the file where it starts. */
 function entryText(value: unknown, file: string): { text: string; line: number } {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-  const words = [...text.matchAll(/"(?:command|url|args|prompt)":\s*\[?\s*("(?:[^"\\]|\\.)+")/g)].map(
+  const words = [...text.matchAll(/"(?:command|url|args|prompt)":\s*(?:\[\s*)?("(?:[^"\\]|\\.)+")/g)].map(
     (m) => m[1]!,
   );
   const at = file.split('\n').findIndex((l) => words.some((w) => l.includes(w)));

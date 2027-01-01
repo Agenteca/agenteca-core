@@ -354,7 +354,11 @@ export function convertVarMap(
  * address of the server: they get the value that the author gives by default.
  */
 function withDefaults(m: McpDependency): McpDependency {
-  const plain = (v: string): string => v.replace(/\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}/g, '$1');
+  // Past the last brace, nothing can match: not looked at, or a hostile text would take seconds.
+  const plain = (v: string): string => {
+    const end = v.lastIndexOf('}') + 1;
+    return v.slice(0, end).replace(/\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}/g, '$1') + v.slice(end);
+  };
   // Empty by default: left out, rather than sent empty.
   const each = (map: Record<string, string>): Record<string, string> =>
     Object.fromEntries(
@@ -547,7 +551,7 @@ export function literalVarsDiagnostics(
     ];
     const refs = values
       .filter((v): v is string => typeof v === 'string')
-      .flatMap((v) => [...v.matchAll(/\$\{[^}]*\}/g)].map((x) => x[0]))
+      .flatMap((v) => [...v.slice(0, v.lastIndexOf('}') + 1).matchAll(/\$\{[^}]*\}/g)].map((x) => x[0]))
       .filter((ref) => !allowed?.test(ref));
     if (refs.length === 0) continue;
     out.push({
