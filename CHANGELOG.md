@@ -5,6 +5,11 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Security check: the address of the computer itself (`http://127.0.0.1:8080/`) is no longer reported as sending data to
+  the internet.
+
 ## [0.17.4] - 2027-01-02
 
 ### Added

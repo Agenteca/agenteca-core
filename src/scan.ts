@@ -233,7 +233,11 @@ const PATTERNS: PatternRule[] = [
     id: 'AHUB-P006',
     re: /\b(?:curl|wget)\b[^\n]{0,200}(?:-d|--data(?:-binary|-raw)?|-F|--form|--upload-file|-T)\s+["']?[@$]/i,
   },
-  { id: 'AHUB-P006', re: /\bhttps?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\//i },
+  // 127.x and 0.0.0.0 are the computer itself: nothing leaves it.
+  {
+    id: 'AHUB-P006',
+    re: /\bhttps?:\/\/(?!(?:127(?:\.\d{1,3}){3}|0\.0\.0\.0)(?::\d+)?\/)(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\//i,
+  },
 ];
 
 /** Folders and files that hold keys or passwords. The public half of a key and the examples of `.env` do not. */
