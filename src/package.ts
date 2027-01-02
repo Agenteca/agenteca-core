@@ -5,6 +5,7 @@ import path from 'node:path';
 import { hookLeftOut } from './adapters/common.js';
 import { packageScripts } from './changes.js';
 import { AhubError, type Diagnostic } from './errors.js';
+import { MARKETPLACE_SEARCH_ORDER, parseMarketplace } from './marketplace.js';
 import { MANIFEST_FILE, type Manifest, ManifestFile, type McpDependency } from './manifest.js';
 import { readShared, type SharedFiles } from './shared.js';
 import { splitFrontmatter } from './yaml.js';
@@ -89,6 +90,11 @@ export interface PackageContent {
   hooks: HookPrimitive[];
   workflows: WorkflowPrimitive[];
   mcp: McpDependency[];
+  /**
+   * Nothing in the repository itself, but a marketplace of several extensions: where each one is, from the
+   * root of the package (`./plugins/pdf`) or in another repository (`owner/repo`).
+   */
+  choices?: string[];
   /** Files outside of all these that their texts name, to install with them. */
   shared?: SharedFiles;
   /** Every source file taken into account, for the scan and the preview. */
@@ -232,22 +238,79 @@ async function readSkill(
   return skill;
 }
 
+async function foldersOf(abs: string): Promise<string[]> {
+  if (!(await isDir(abs))) return [];
+  const entries = await readdir(abs, { withFileTypes: true });
+  return entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort((a, b) => (a < b ? -1 : 1));
+}
+
 async function readSkillsDir(
   root: string,
   relDir: string,
   diagnostics: Diagnostic[],
 ): Promise<SkillPrimitive[]> {
-  const abs = path.join(root, relDir);
-  if (!(await isDir(abs))) return [];
   const out: SkillPrimitive[] = [];
-  const entries = (await readdir(abs, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const skill = await readSkill(path.join(abs, e.name), e.name, `${relDir}/${e.name}`, diagnostics);
+  for (const name of await foldersOf(path.join(root, relDir))) {
+    const skill = await readSkill(path.join(root, relDir, name), name, `${relDir}/${name}`, diagnostics);
     if (skill) out.push(skill);
   }
   return out;
 }
+
+/** Folders at the root of a repository that hold a skill to copy or to test, not one to use. */
+const NOT_A_SKILL = /^(\..*|node_modules|templates?|examples?|tests?|docs)$/;
+/** Where a repository keeps the skills of its own assistants, when it has them nowhere else. */
+const ASSISTANT_SKILLS = ['.claude/skills', '.agents/skills'];
+
+/**
+ * The skills of a repository that follows none of the layouts: arranged by theme
+ * (`skills/<theme>/<name>`), one folder each at the root, or in the folder of an assistant.
+ */
+async function findSkills(root: string, diagnostics: Diagnostic[]): Promise<SkillPrimitive[]> {
+  const out: SkillPrimitive[] = [];
+  for (const theme of await foldersOf(path.join(root, 'skills')))
+    if (theme !== 'node_modules') out.push(...(await readSkillsDir(root, `skills/${theme}`, diagnostics)));
+  if (out.length > 0) return out;
+  for (const name of await foldersOf(root)) {
+    if (NOT_A_SKILL.test(name)) continue;
+    const skill = await readSkill(path.join(root, name), name, name, diagnostics);
+    if (skill) out.push(skill);
+  }
+  if (out.length > 0) return out;
+  for (const folder of ASSISTANT_SKILLS) {
+    const found = await readSkillsDir(root, folder, diagnostics);
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
+/** The extensions that the marketplace of a repository lists, other than the repository itself. */
+async function readChoices(root: string): Promise<string[]> {
+  for (const rel of MARKETPLACE_SEARCH_ORDER) {
+    const listed = await readJson(path.join(root, rel));
+    if (listed === undefined) continue;
+    const { entries } = parseMarketplace(listed, { baseDir: '.' }).catalog;
+    return [...new Set(entries.map((e) => e.source))].filter((s) => s !== '.');
+  }
+  return [];
+}
+
+/** The folder that an entry of a marketplace names, when it is there. Symbolic links are not followed. */
+async function folderIn(root: string, choice: string): Promise<string | undefined> {
+  if (!choice.startsWith('./')) return undefined;
+  let at = root;
+  for (const part of choice.slice(2).split('/')) {
+    at = path.join(at, part);
+    if (!(await isDir(at))) return undefined;
+  }
+  return at;
+}
+
+const isEmpty = (c: PackageContent): boolean =>
+  [c.skills, c.agents, c.prompts, c.instructions, c.hooks, c.workflows, c.mcp].every((x) => x.length === 0);
 
 async function readTextPrimitives(
   root: string,
@@ -677,22 +740,33 @@ export async function readPackage(dir: string, fallbackName: string): Promise<Pa
     if (pluginJson?.mcpServers && typeof pluginJson.mcpServers === 'object') {
       content.mcp.push(...mcpFromPluginConfig({ mcpServers: pluginJson.mcpServers }, diagnostics));
     }
+    if (isEmpty(content)) {
+      const choices = await readChoices(dir);
+      // A marketplace of a single folder: that folder is the extension.
+      const only = choices.length === 1 ? await folderIn(dir, choices[0]!) : undefined;
+      if (only) return readPackage(only, fallbackName);
+      if (choices.length > 0) content.choices = choices;
+      else content.skills.push(...(await findSkills(dir, diagnostics)));
+    }
   } else if (hasSkillsDir && (await readSkillsDir(dir, 'skills', [])).length > 0) {
     content.layout = 'skill_collection';
     content.skills.push(...(await readSkillsDir(dir, 'skills', diagnostics)));
   } else {
-    const hooks = await readHooks(dir, ['.apm/hooks', 'hooks'], diagnostics);
-    if (hooks.length === 0) {
+    content.hooks.push(...(await readHooks(dir, ['.apm/hooks', 'hooks'], diagnostics)));
+    content.layout = 'hook_package';
+    if (content.hooks.length === 0) {
+      content.layout = 'skill_collection';
+      content.skills.push(...(await findSkills(dir, diagnostics)));
+    }
+    if (isEmpty(content)) {
       throw new AhubError(
         'PACKAGE_INVALID',
         t(
-          '"{0}" contains no recognised package layout (apm.yml, .apm/, SKILL.md, skills/, plugin.json, hooks/)',
+          'no skill or other extension was found in "{0}" (looked for SKILL.md, skills/, apm.yml, .apm/, plugin.json and hooks/)',
           [fallbackName],
         ),
       );
     }
-    content.layout = 'hook_package';
-    content.hooks.push(...hooks);
   }
 
   content.packageType = await packageTypeOf(dir, content, { hasApmDir, hasRootSkill, rootPlugin });
@@ -772,7 +846,7 @@ async function packageTypeOf(
   for (const folder of ['', '.github/plugin', '.cursor-plugin', '.codex-plugin'])
     if (await isFile(path.join(dir, folder, 'plugin.json'))) return 'marketplace_plugin';
   if (found.hasRootSkill) return manifest ? 'hybrid' : 'claude_skill';
-  if (nestedSkills) return 'skill_bundle';
+  if (nestedSkills || content.layout === 'skill_collection') return 'skill_bundle';
   return content.layout === 'hook_package' ? 'hook_package' : 'apm_package';
 }
 

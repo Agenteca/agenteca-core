@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -14,6 +14,8 @@ import {
   type Target,
 } from '../src/index.js';
 import { cleanupTmp, demoPackage, listTree, tmpDir, writeTree } from './helpers.js';
+
+const skillMd = (name: string): string => `---\nname: ${name}\ndescription: The skill ${name}.\n---\nText.\n`;
 
 afterAll(cleanupTmp);
 
@@ -109,7 +111,6 @@ describe('package reading', () => {
   });
 
   it('skips symbolic links and reports non-conforming skills', async () => {
-    const { symlink } = await import('node:fs/promises');
     const dir = await tmpDir();
     await writeTree(dir, { 'skills/Bad_Name/SKILL.md': '---\nname: other\n---\n' });
     await symlink('/etc/passwd', path.join(dir, 'skills', 'Bad_Name', 'leak.txt'));
@@ -124,7 +125,70 @@ describe('package reading', () => {
   it('refuses a folder with no recognised layout', async () => {
     const dir = await tmpDir();
     await writeTree(dir, { 'README.md': 'rien' });
-    await expect(readPackage(dir, 'x')).rejects.toThrowError(/no recognised package layout/);
+    await expect(readPackage(dir, 'x')).rejects.toThrowError(/no skill or other extension was found in "x"/);
+    // A template is there to be copied, and a folder that is hidden is not for the visitors.
+    await writeTree(dir, { 'template/SKILL.md': skillMd('template'), '.drafts/SKILL.md': skillMd('drafts') });
+    await expect(readPackage(dir, 'x')).rejects.toMatchObject({ code: 'PACKAGE_INVALID' });
+  });
+
+  it('finds the skills of a repository that arranges them otherwise', async () => {
+    const read = async (files: Record<string, string>) => {
+      const dir = await tmpDir();
+      await writeTree(dir, files);
+      const c = await readPackage(dir, 'x');
+      // What a catalog gives of it is enough to find them again, without the repository.
+      const copy = await tmpDir();
+      await writeTree(copy, Object.fromEntries(c.sourceFiles.map((f) => [f.relPath, f.bytes.toString()])));
+      const again = await readPackage(copy, 'x');
+      expect(again.skills.map((s) => s.sourceDir)).toEqual(c.skills.map((s) => s.sourceDir));
+      expect(c.packageType).toBe(
+        '.claude-plugin/marketplace.json' in files ? 'marketplace_plugin' : 'skill_bundle',
+      );
+      return c.skills.map((s) => s.sourceDir);
+    };
+    const themes = {
+      'skills/godot/shaders/SKILL.md': skillMd('shaders'),
+      'skills/unity/tests/SKILL.md': skillMd('tests'),
+      'web/SKILL.md': skillMd('web'),
+    };
+    expect(await read(themes)).toEqual(['skills/godot/shaders', 'skills/unity/tests']);
+    expect(
+      await read({
+        'pdf/SKILL.md': skillMd('pdf'),
+        'docs/a.md': '',
+        '.claude/skills/own/SKILL.md': skillMd('own'),
+      }),
+    ).toEqual(['pdf']);
+    expect(await read({ '.claude/skills/own/SKILL.md': skillMd('own') })).toEqual(['.claude/skills/own']);
+    // The usual folder comes first, and a folder inside a skill is not another one.
+    expect(
+      await read({ 'skills/a/SKILL.md': skillMd('a'), 'skills/a/b/SKILL.md': skillMd('b'), ...themes }),
+    ).toEqual(['skills/a']);
+    // A marketplace of one folder is that folder.
+    const inFolder = JSON.stringify({ name: 'm', plugins: [{ name: 'one', source: './plugin' }] });
+    const dir = await tmpDir();
+    await writeTree(dir, {
+      '.claude-plugin/marketplace.json': inFolder,
+      'plugin/.claude-plugin/plugin.json': JSON.stringify({ name: 'one', version: '1.2.0' }),
+      'plugin/skills/a/SKILL.md': skillMd('a'),
+    });
+    expect(await readPackage(dir, 'x')).toMatchObject({ name: 'one', version: '1.2.0', layout: 'plugin' });
+    expect((await readPackage(dir, 'x')).skills.map((s) => s.sourceDir)).toEqual(['skills/a']);
+    // Never through a link, which could lead out of the repository.
+    const away = await tmpDir();
+    await writeTree(away, { 'plugin/skills/a/SKILL.md': skillMd('a') });
+    const linked = await tmpDir();
+    await writeTree(linked, {
+      '.claude-plugin/marketplace.json': inFolder.replace('./plugin', './out/plugin'),
+    });
+    await symlink(away, path.join(linked, 'out'));
+    expect(await readPackage(linked, 'x')).toMatchObject({ skills: [], choices: ['./out/plugin'] });
+    // A marketplace whose only entry is the whole repository.
+    const listed = JSON.stringify({ name: 'm', plugins: [{ name: 'all', source: './' }] });
+    expect(await read({ ...themes, '.claude-plugin/marketplace.json': listed })).toEqual([
+      'skills/godot/shaders',
+      'skills/unity/tests',
+    ]);
   });
 });
 
@@ -1049,7 +1113,6 @@ describe('multi-target deployment', () => {
   });
 
   it('refuses any path that would leave the root or go through a link', async () => {
-    const { symlink } = await import('node:fs/promises');
     const root = await tmpDir();
     const outside = await tmpDir();
     const bad = (p: string): PackageOps => ({

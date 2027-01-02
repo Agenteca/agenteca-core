@@ -699,6 +699,30 @@ describe('cycle de vie complet', () => {
     expect(again.filter((x) => /^(cursor|gemini) /.test(x) && x.endsWith('new'))).toEqual([]);
   });
 
+  it('names the extensions of a marketplace that is none itself', async () => {
+    const plugins = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => ({ name: n, source: `./plugins/${n}` }));
+    const repo = await gitRepo({
+      '.claude-plugin/marketplace.json': JSON.stringify({ name: 'm', plugins }),
+      'plugins/a/skills/one/SKILL.md': '---\nname: one\ndescription: One.\n---\n',
+      'web/SKILL.md': '---\nname: web\ndescription: Not in the list.\n---\n',
+    });
+    const ctx = await testContext({ 'github.com/acme/market': repo.dir });
+    const add = async (ref: string) => {
+      const prepared = await prepareInstall(ctx, { add: [dep(ref)], targets: ['claude'], initName: 'p' });
+      await discardInstall(prepared);
+      return prepared;
+    };
+    const at = ['a', 'b', 'c', 'd', 'e'].map((n) => `acme/market/plugins/${n}`).join(', ');
+    await expect(add('acme/market')).rejects.toMatchObject({
+      code: 'PACKAGE_INVALID',
+      message: `market is a list of extensions: add the one you want by its address, for example ${at}…`,
+    });
+    expect(await listTree(ctx.root)).toEqual([]);
+    await expect(inspectPackage(ctx, 'acme/market')).rejects.toMatchObject({ code: 'PACKAGE_INVALID' });
+    const one = await add('acme/market/plugins/a');
+    expect(one.plan.files.map((f) => f.path)).toEqual(['.claude/skills/one/SKILL.md']);
+  });
+
   it('tells which tools a package installs something for, and warns when it installs nothing', async () => {
     // A hook alone: DeepSeek Harness reads only skills (agents and commands reach it as skills).
     const repo = await gitRepo({

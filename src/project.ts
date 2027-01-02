@@ -70,9 +70,10 @@ import {
   writeNames,
 } from './names.js';
 import { markShared, placeShared, SHARED_FOLDER } from './shared.js';
+import { withoutEnd } from './text.js';
 import { splitFrontmatter } from './yaml.js';
 
-export const AHUB_VERSION = '0.17.3';
+export const AHUB_VERSION = '0.17.4';
 
 export interface ProjectContext {
   /** Deployment root: the project folder, or the home folder in user scope. */
@@ -270,6 +271,27 @@ export function selectTargets(
       [NAMED_TARGETS.join(', ')],
     ),
   );
+}
+
+/** The address of an extension that the marketplace at `ref` lists (`./plugins/pdf`, `owner/repo`). */
+function inside(ref: DepRef, choice: string): string {
+  if (!choice.startsWith('./')) return choice;
+  const folder = choice.slice(2);
+  if (ref.kind === 'local') return `${withoutEnd(ref.localPath!, '/')}/${folder}`;
+  return canonicalDepString({
+    ...ref,
+    virtualPath: ref.virtualPath ? `${ref.virtualPath}/${folder}` : folder,
+  });
+}
+
+/** What to say of a repository that is only a marketplace, with the addresses of what it lists. */
+function onlyAList(ref: DepRef, { name, choices = [] }: PackageContent): string | undefined {
+  if (choices.length === 0) return undefined;
+  const some = choices.slice(0, 5).map((c) => inside(ref, c));
+  return t('{0} is a list of extensions: add the one you want by its address, for example {1}', [
+    name,
+    some.join(', ') + (choices.length > 5 ? '…' : ''),
+  ]);
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
@@ -698,13 +720,17 @@ export async function prepareInstall(
       const before = keptNames(prev?.['x-ahub']?.renamed, content, publisher);
       const built = await build(before);
       if (change !== 'unchanged' && pkgTargets.length > 0 && built.files.length + built.merges.length === 0) {
-        diagnostics.push({
-          code: 'PACKAGE_NOTHING_TO_INSTALL',
-          message: t(
-            '{0}: nothing to install for {1}: none of its content can be deployed for these tools.',
-            [pkg.content.name, pkgTargets.join(', ')],
-          ),
-        });
+        const list = onlyAList(pkg.ref, pkg.content);
+        // Nothing to write down for a list that was just asked for: one of its extensions is wanted.
+        if (list && change === 'added' && pkg.depth === 1 && req.add?.length)
+          throw new AhubError('PACKAGE_INVALID', list);
+        const message =
+          list ??
+          t('{0}: nothing to install for {1}: none of its content can be deployed for these tools.', [
+            pkg.content.name,
+            pkgTargets.join(', '),
+          ]);
+        diagnostics.push({ code: 'PACKAGE_NOTHING_TO_INSTALL', message });
       } else {
         // In plain words: the details, meant for authors, are in the other diagnostics.
         const say = (tools: Target[], message: string): void => {
@@ -1257,6 +1283,8 @@ export async function inspectPackage(
       ...(ctx.spaces ? { spaces: ctx.spaces } : {}),
     });
     const pkg = packages.find((p) => p.identity === depIdentity(ref)) ?? packages[0]!;
+    const list = onlyAList(pkg.ref, pkg.content);
+    if (list) throw new AhubError('PACKAGE_INVALID', list);
     const inputs = pkg.content.sourceFiles.map((f) => ({ path: f.relPath, bytes: f.bytes }));
     const findings = await scanFilesInTurns(inputs);
     const out: PackageInspection = {

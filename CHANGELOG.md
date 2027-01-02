@@ -5,6 +5,19 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [0.17.4] - 2027-01-02
+
+### Added
+
+- The skills of a repository that arranges them otherwise are found: by theme (`skills/<theme>/<name>`), one folder
+  each at the root, or in `.claude/skills` or `.agents/skills`. The usual layouts come first, as before.
+- A repository that is only a marketplace of one folder is read as that folder. With several extensions, it says so,
+  with their addresses (`PackageContent.choices`), instead of installing nothing.
+
+### Changed
+
+- The message for a repository without any extension says so in plain words.
+
 ## [0.17.3] - 2027-01-01
 
 ### Fixed
